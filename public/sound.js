@@ -4,6 +4,61 @@ function later() {
   return wait;
 }
 
+/** A moment of silence, as a sound file. */
+function silence() {
+  const bytes = new Uint8Array(44 + 800).fill(128, 44);
+  const view = new DataView(bytes.buffer);
+  const word = (at, text) => [...text].forEach((letter, i) => { bytes[at + i] = letter.charCodeAt(0); });
+  word(0, 'RIFF');
+  view.setUint32(4, bytes.length - 8, true);
+  word(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 8000, true);
+  view.setUint32(28, 8000, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  word(36, 'data');
+  view.setUint32(40, 800, true);
+  return URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+}
+
+/**
+ * A player that is kept and used for every line. An iPhone lets a page play
+ * sound only through a player that was started by a tap, so the first tap on the
+ * page starts this one with a moment of silence. After that it may play any line.
+ */
+export function createSpeaker() {
+  const audio = new Audio();
+  const taps = ['click', 'touchend', 'keydown'];
+  let used = false;
+  const allowed = () => taps.forEach((tap) => removeEventListener(tap, start, true));
+  function start() {
+    if (used) return;
+    audio.src = silence();
+    // Being cut off by a real line is fine too: the tap has counted.
+    audio.play().then(allowed, (err) => err.name === 'AbortError' && allowed());
+  }
+  for (const tap of taps) addEventListener(tap, start, true);
+  return {
+    audio,
+    /** Puts a line in the player. */
+    load(url) {
+      used = true;
+      audio.pause();
+      audio.src = url;
+    },
+    /** Stops the line and forgets who was listening. */
+    free() {
+      used = false;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+    },
+  };
+}
+
 /** Gets spoken lines from the server. Playing them is up to the page. */
 export function createSound({ onSpent, onProblem }) {
   let payer = '';

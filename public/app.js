@@ -1,5 +1,5 @@
 import { createScene } from './scene.js';
-import { createSound } from './sound.js';
+import { createSound, createSpeaker } from './sound.js';
 import { createWords } from './words.js';
 
 const $ = (id) => document.getElementById(id);
@@ -66,6 +66,9 @@ const words = createWords({
     $('style-note').textContent = `Could not translate: ${message}. Choose the language again to retry.`;
   },
 });
+/** One for the office, and one for the Play buttons, so a line that waits keeps its place. */
+const linePlayer = createSpeaker();
+const singlePlayer = createSpeaker();
 const sound = createSound({
   onSpent(spent) {
     audioCost = spent;
@@ -193,9 +196,9 @@ function setVoices(on) {
 
 function stopSingle() {
   if (!single) return;
-  const { audio, button } = single;
+  const { button } = single;
   single = null;
-  audio.pause();
+  singlePlayer.free();
   button.textContent = 'Play';
   player.hold('listening', false);
 }
@@ -205,7 +208,7 @@ async function playSingle(message, button) {
   const again = single?.button === button;
   stopSingle();
   if (again) return;
-  const mine = { audio: new Audio(), button };
+  const mine = { button };
   single = mine;
   button.textContent = 'Loading';
   $('style-note').textContent = '';
@@ -214,9 +217,10 @@ async function playSingle(message, button) {
   if (single !== mine) return;
   if (!url) return stopSingle();
   button.textContent = 'Stop';
-  mine.audio.src = url;
-  mine.audio.onended = mine.audio.onerror = () => single === mine && stopSingle();
-  mine.audio.play().catch(() => single === mine && stopSingle());
+  const { audio } = singlePlayer;
+  singlePlayer.load(url);
+  audio.onended = audio.onerror = () => single === mine && stopSingle();
+  audio.play().catch(() => single === mine && stopSingle());
 }
 
 function playButton(message) {
@@ -407,13 +411,14 @@ function createPlayer({ live }) {
     },
     /** Plays a spoken line to its end. Says whether that worked. */
     async listen(url, wanted) {
-      const audio = new Audio(url);
+      const { audio } = linePlayer;
+      linePlayer.load(url);
       let over = false;
       let failed = false;
       audio.onended = () => { over = true; wake(); };
       const fail = (err) => {
         if (err?.name === 'AbortError') return;
-        if (err?.name === 'NotAllowedError') $('style-note').textContent = 'The browser blocked the sound. Click anywhere on the page to hear the voices.';
+        if (err?.name === 'NotAllowedError') $('style-note').textContent = 'The browser blocked the sound. Tap or click anywhere on the page to hear the voices.';
         failed = true;
         wake();
       };
@@ -427,7 +432,7 @@ function createPlayer({ live }) {
         }
         await sleep(Infinity);
       }
-      audio.pause();
+      linePlayer.free();
       return !failed;
     },
     /** Makes a waiting line look again at whether it should go on. */
