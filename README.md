@@ -10,7 +10,7 @@ You need Node.js 22 or newer. There is nothing to install.
 
 1. Copy `.env.example` to `.env` and put your Muse API key after `MUSE_API_KEY=`.
 2. Run `npm start`.
-3. Open http://localhost:4310.
+3. Open the link it prints, normally http://localhost:4310. If an older copy is still using that address, the app moves to the next free one.
 
 To look around without a key or any cost, run `npm run practice`. It plays ready-made wedding replies.
 

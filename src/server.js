@@ -4,7 +4,9 @@ import http from 'node:http';
 import { loadConfig } from './config.js';
 import { runOffice } from './office.js';
 
-const PORT = Number(process.env.PORT || 4310);
+const FIRST_PORT = Number(process.env.PORT || 4310);
+/** Moves up to the next free one when an older copy of the app is still running. */
+let port = FIRST_PORT;
 const PAGES = {
   '/': ['index.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'],
@@ -117,7 +119,7 @@ const clamp = (value, min, max, fallback) => {
 async function handle(req, res) {
   // Only this computer's own page may talk to the server. Other websites could
   // otherwise start runs and spend money on the key.
-  const allowed = [`localhost:${PORT}`, `127.0.0.1:${PORT}`];
+  const allowed = [`localhost:${port}`, `127.0.0.1:${port}`];
   const origin = req.headers.origin;
   if (!allowed.includes(req.headers.host) || (origin && !allowed.some((host) => origin === `http://${host}`))) {
     return sendJson(res, 403, { error: 'Not allowed.' });
@@ -222,20 +224,27 @@ async function handle(req, res) {
   sendJson(res, 404, { error: 'Not found.' });
 }
 
-http
-  .createServer((req, res) => {
-    handle(req, res).catch((err) => {
-      console.error(err);
-      if (!res.headersSent) sendJson(res, 500, { error: err.message });
-      else res.end();
-    });
-  })
-  .on('error', (err) => {
-    if (err.code !== 'EADDRINUSE') throw err;
-    console.error(`Agent Office could not start: port ${PORT} is already in use, most likely by an older copy of this app.`);
-    console.error(`Stop the older copy with Ctrl + C in its terminal, or run: kill $(lsof -tiTCP:${PORT} -sTCP:LISTEN)`);
-    process.exit(1);
-  })
-  .listen(PORT, '127.0.0.1', () => {
-    console.log(`Agent Office is open at http://localhost:${PORT}${practice ? ' (practice mode)' : ''}`);
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((err) => {
+    console.error(err);
+    if (!res.headersSent) sendJson(res, 500, { error: err.message });
+    else res.end();
   });
+});
+
+server.on('error', (err) => {
+  if (err.code !== 'EADDRINUSE') throw err;
+  if (process.env.PORT || port >= FIRST_PORT + 9) {
+    console.error(`Agent Office could not start: port ${port} is already in use.`);
+    process.exit(1);
+  }
+  port++;
+  server.listen(port, '127.0.0.1');
+});
+
+server.on('listening', () => {
+  if (port !== FIRST_PORT) console.log(`Port ${FIRST_PORT} is busy, most likely with an older copy of this app, so this one uses ${port}.`);
+  console.log(`Agent Office is open at http://localhost:${port}${practice ? ' (practice mode)' : ''}`);
+});
+
+server.listen(port, '127.0.0.1');
