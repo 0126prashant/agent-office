@@ -67,6 +67,17 @@ Write in the box under the office, to one person or to everyone. The team waits 
 
 Finished and stopped runs are listed on the start page. Watching one again costs nothing, unless you change its language or play voices that were not made before.
 
+## Running it on a server
+
+`deploy/` puts the app on a Kubernetes cluster, in a namespace of its own called `agent-office`. It has no public address and cannot reach anything else in the cluster. It is opened through Tailscale, so only your own signed-in devices can use it.
+
+1. `CONTEXT=<cluster> deploy/deploy.sh` adds it, and later puts new code there.
+2. `CONTEXT=<cluster> deploy/deploy.sh keys` copies the two AI keys without showing them. Do this once, and again when a key changes.
+3. Open the sign-in link from the log of the `private-link` container, and turn on HTTPS in Tailscale's DNS settings.
+4. Save the private name, without `https://`, in a config map called `private-host` under `name`, and restart. The app refuses every other name.
+
+Runs and voices are kept on a small disk. Deleting the namespace removes everything, with the saved runs.
+
 ## Files
 
 | File | What it does |

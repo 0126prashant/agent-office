@@ -35,14 +35,6 @@ spec:
   storageClassName: managed-csi
   resources: { requests: { storage: 1Gi } }
 ---
-apiVersion: v1
-kind: ConfigMap
-metadata: { name: private-link, namespace: agent-office }
-data:
-  serve.json: |
-    {"TCP": {"443": {"HTTPS": true}},
-     "Web": {"${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:4310"}}}}}
----
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: agent-office, namespace: agent-office }
@@ -80,23 +72,28 @@ spec:
             - { name: data, mountPath: /data }
         - name: private-link
           image: ghcr.io/tailscale/tailscale:stable
+          # The image's own start script gives up after a minute, and every new try needs a new
+          # sign-in link. This waits as long as it takes, and keeps the sign-in on the disk.
+          command: [sh, -c]
+          args:
+            - |
+              s=/tmp/tailscaled.sock
+              mkdir -p /data/tailscale
+              tailscaled --tun=userspace-networking --statedir=/data/tailscale --socket=$s &
+              daemon=$!
+              until tailscale --socket=$s up --hostname=agent-office; do sleep 5; done
+              until tailscale --socket=$s serve --bg http://127.0.0.1:4310; do sleep 20; done
+              wait $daemon
           env:
-            - { name: TS_USERSPACE, value: "true" }
-            - { name: TS_KUBE_SECRET, value: "" }
-            - { name: TS_STATE_DIR, value: /data/tailscale }
-            - { name: TS_SOCKET, value: /tmp/tailscaled.sock }
-            - { name: TS_HOSTNAME, value: agent-office }
-            - { name: TS_SERVE_CONFIG, value: /serve/serve.json }
-            - { name: TS_AUTH_ONCE, value: "true" }
+            - { name: HOME, value: /tmp }
+            - { name: XDG_CACHE_HOME, value: /tmp }
           resources: { requests: { cpu: 10m, memory: 64Mi }, limits: { cpu: 250m, memory: 192Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           volumeMounts:
             - { name: data, mountPath: /data }
-            - { name: private-link, mountPath: /serve }
             - { name: tmp, mountPath: /tmp }
       volumes:
         - { name: code, configMap: { name: code } }
         - { name: app, emptyDir: { sizeLimit: 20Mi } }
         - { name: tmp, emptyDir: { sizeLimit: 20Mi } }
         - { name: data, persistentVolumeClaim: { claimName: data } }
-        - { name: private-link, configMap: { name: private-link } }
