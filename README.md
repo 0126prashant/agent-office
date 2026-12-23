@@ -40,13 +40,23 @@ Talking stops when the work is done, when it runs out of turns (at most 70, fewe
 - Angry people blame, snap and shout about the work, but the agents are told never to swear, threaten or insult someone's family, religion or looks.
 - Translating is a separate small AI cost. It is shown next to the cost at the top, and does not count towards the cost limit.
 
+## Voices
+
+Tick **Speak out loud** on the start page, or **Voices** while the team works. Everyone gets their own voice, for a man or a woman. The bubble stays until the person has finished speaking, and Pause, Speed and Skip work on the voices too. With voices off, **Play** under a message speaks only that one.
+
+- The voices come from Sarvam (`bulbul:v4-flash`). In `.env`, put a key after `SARVAM_API_KEY=`, or put the path of another project's `.env` file after `SARVAM_KEY_FILE=` to use the `SARVAM_API_KEY` in there.
+- Cost: about ₹2.36 for 1,000 letters with GST, so roughly ₹0.35 for a message. Hinglish is first rewritten with the Hindi words in Hindi letters, because the voices read that much better. That small AI cost is counted as audio.
+- The audio cost is shown separately and has its own limit. When it is reached, the voices stop and the team carries on.
+- Sounds are saved in `audio/`, so the same line is only paid for once.
+- Sarvam has no setting for feelings. Angry people speak faster and louder.
+
 ## Speaking as the boss
 
 Write in the box under the office, to one person or to everyone. The team waits while you write. You walk into the room, and the person you spoke to answers first. When you speak to everyone, the Manager answers. What you say counts above earlier decisions. Once the Manager starts writing the plan, it is too late to add anything.
 
 ## Watching earlier runs
 
-Finished and stopped runs are listed on the start page. Watching one again costs nothing, unless you change its language.
+Finished and stopped runs are listed on the start page. Watching one again costs nothing, unless you change its language or play voices that were not made before.
 
 ## Files
 
@@ -57,14 +67,17 @@ Finished and stopped runs are listed on the start page. Watching one again costs
 | `src/prompts.js` | What the Manager and agents are told, including how to talk |
 | `src/ai.js` | Talks to the AI service, retries, and adds up the cost |
 | `src/translate.js` | Translates what was already said |
+| `src/speech.js` | Makes the voices with Sarvam, saves them, and keeps to the audio limit |
+| `src/voices.js` | The list of voices, and how each mood is spoken |
 | `src/server.js` | Small local server. Only this computer can open it |
 | `public/app.js` | The page: plays the conversation at reading speed |
+| `public/sound.js` | Gets the spoken lines for the page |
 | `public/words.js` | Keeps the words on the page in the chosen language |
 | `public/scene.js` | Draws the office and moves the people |
 | `public/layout.js` | Where desks stand and how to walk around them |
 | `test/` | Tests and the pretend AI. Run them with `npm test` |
 
-Finished runs are saved in `runs/`. That folder and `.env` are never uploaded to GitHub.
+Finished runs are saved in `runs/` and sounds in `audio/`. Those folders and `.env` are never uploaded to GitHub.
 
 ## Plan
 
@@ -73,3 +86,4 @@ Finished runs are saved in `runs/`. That folder and `.env` are never uploaded to
 - [x] Phase 3: stronger personalities and surprises, such as a vendor cancelling
 - [x] Phase 4: pause, speed, replay, and joining the talk as the boss
 - [x] English, Hinglish and Hindi, and ways of talking set by the Manager or the boss
+- [x] Voices from Sarvam, with their own cost and limit

@@ -33,6 +33,7 @@ export function readTeam(answer, maxAgents, random = Math.random) {
       task,
       nature: natures[team.length],
       tone: raw.tone in TONES ? raw.tone : 'normal',
+      gender: ['male', 'female'].includes(raw.gender) ? raw.gender : null,
       cares: text(raw.cares, 200) || 'doing the job well',
       decisions: [],
       decisionLanguages: [],
@@ -152,7 +153,7 @@ export async function runOffice({
     if (!said) throw new AiError('The AI gave an empty reply.');
     const needsAnswer = answer.needs_answer === true || said.includes('?');
     const mood = MOODS.includes(answer.mood) ? answer.mood : 'calm';
-    const message = { from, to, text: said, why: text(answer.why), mood, needsAnswer, language };
+    const message = { from, to, text: said, why: text(answer.why), mood, tone: toneOf(from), needsAnswer, language };
     messages.push(message);
     emit('message', message);
   };
@@ -167,7 +168,7 @@ export async function runOffice({
       if (!team.length) continue;
       say(MANAGER, BOSS, { say: answer.say || 'I have picked the team. Let us start.', why: answer.why }, language);
       emit('hired', {
-        team: team.map(({ name, role, task, nature, cares }) => ({ name, role, task, nature: nature.label, cares })),
+        team: team.map(({ name, role, task, nature, cares, gender }) => ({ name, role, task, nature: nature.label, cares, gender })),
         now: tonesNow(), chosen: structuredClone(chosen), language,
       });
       return;

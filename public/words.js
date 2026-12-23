@@ -72,6 +72,8 @@ export function createWords({ onChange, onBusy, onCost, onError }) {
       }
       return node;
     },
+    /** The words now on the page for a text, and their language. */
+    shown: (text, from = 'english') => ({ text: wordsFor({ text, from }), language: language ?? from }),
     setLanguage(value, upcoming = []) {
       language = value;
       for (const k of failed.splice(0)) done.delete(k);

@@ -30,7 +30,8 @@ button:disabled { opacity: .6; cursor: default; }
 :focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
 .notice { background: var(--notice); padding: 10px 14px; border-radius: 8px; margin: 0 0 20px; }
 .error { color: var(--warn); margin: 0; }
-.error:empty { display: none; }
+.hint { color: var(--soft); font-size: 14px; margin: 0; }
+.error:empty, .hint:empty { display: none; }
 
 #start { max-width: 680px; margin: 6vh auto 0; display: grid; gap: 14px; }
 #start > label { font-size: 24px; font-weight: 650; }
@@ -61,6 +62,8 @@ ol, ul { list-style: none; margin: 0; padding: 0; }
 .who { margin: 0 0 4px; font-size: 14px; color: var(--soft); }
 .who strong { color: var(--text); font-size: 15px; }
 .said { margin: 0; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 4px 12px 12px 12px; width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
+#chat .extras { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; }
+#chat .play { border: 0; background: none; color: var(--main); padding: 4px 0; font-size: 14px; }
 details { font-size: 14px; color: var(--soft); margin-top: 4px; }
 summary { cursor: pointer; width: fit-content; }
 details p { margin: 4px 0 0; }
@@ -73,6 +76,7 @@ select { padding: 6px 10px; color: var(--text); }
 #style label, #tones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--soft); }
 #tones { border: 0; margin: 0; padding: 0; min-width: 0; }
 #tones legend { float: left; padding: 0; }
+#style input { width: 20px; height: 20px; accent-color: var(--main); margin: 0; }
 #style select { max-width: 100%; }
 #style-note { margin: 0; color: var(--soft); font-size: 14px; }
 #style-note:empty { display: none; }

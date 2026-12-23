@@ -4,7 +4,8 @@ import http from 'node:http';
 import { createAi } from './ai.js';
 import { loadConfig } from './config.js';
 import { runOffice } from './office.js';
-import { LANGUAGES, TONES } from './people.js';
+import { LANGUAGES, MOODS, TONES } from './people.js';
+import { createSpeech } from './speech.js';
 import { translateTexts } from './translate.js';
 
 const FIRST_PORT = Number(process.env.PORT || 4310);
@@ -14,11 +15,14 @@ const PAGES = {
   '/': ['index.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'],
   '/scene.js': ['scene.js', 'text/javascript'],
+  '/sound.js': ['sound.js', 'text/javascript'],
   '/words.js': ['words.js', 'text/javascript'],
   '/layout.js': ['layout.js', 'text/javascript'],
   '/style.css': ['style.css', 'text/css'],
 };
 const RUNS_DIR = new URL('../runs/', import.meta.url);
+const AUDIO_DIR = new URL('../audio/', import.meta.url);
+const AUDIO_NAME = /^[0-9a-f]{40}\.mp3$/;
 const practice = process.argv.includes('--practice');
 
 if (practice) {
@@ -28,6 +32,7 @@ if (practice) {
   process.env.MUSE_API_KEY = 'practice';
 }
 
+const speech = createSpeech({ dir: AUDIO_DIR, loadConfig });
 const runs = new Map();
 /** A run nobody is watching is stopped after this time, so it cannot spend money unseen. */
 const UNWATCHED_MS = 120_000;
@@ -144,8 +149,8 @@ async function handle(req, res) {
     const config = loadConfig();
     const running = [...runs.values()].find((run) => !run.ended);
     return sendJson(res, 200, {
-      ready: Boolean(config.apiKey), model: config.model, practice,
-      running: running ? { id: running.id, goal: running.goal, lastEvent: running.events.length - 1, language: running.settings.language } : null,
+      ready: Boolean(config.apiKey), model: config.model, practice, voices: !practice && Boolean(config.sarvamKey),
+      running: running ? { id: running.id, goal: running.goal, lastEvent: running.events.length - 1, language: running.settings.language, audio: speech.spent(running.id) } : null,
     });
   }
 
@@ -156,6 +161,46 @@ async function handle(req, res) {
     if (!content) return sendJson(res, 404, { error: 'That run was not found.' });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(content);
+  }
+
+  const soundName = pathname.startsWith('/audio/') && pathname.slice('/audio/'.length);
+  if (req.method === 'GET' && soundName && AUDIO_NAME.test(soundName)) {
+    const sound = await readFile(new URL(soundName, AUDIO_DIR)).catch(() => null);
+    if (!sound) return sendJson(res, 404, { error: 'That sound was not found.' });
+    res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': sound.length });
+    return res.end(sound);
+  }
+
+  if (req.method === 'POST' && ['/api/speak', '/api/genders'].includes(pathname)) {
+    let body;
+    try {
+      body = await readBody(req);
+    } catch {
+      return sendJson(res, 400, { error: 'The request could not be read.' });
+    }
+    const payer = typeof body?.payer === 'string' ? body.payer.slice(0, 60) : '';
+    if (practice || !payer) return sendJson(res, 400, { error: 'There are no voices in practice mode.', stop: true });
+    if (pathname === '/api/genders') {
+      const names = Array.isArray(body.names) ? body.names.slice(0, 10).map((name) => String(name).slice(0, 30)) : [];
+      const genders = await speech.genders(names, { payer });
+      return sendJson(res, 200, { genders, payer, spent: speech.spent(payer) });
+    }
+    const language = validLanguage(body.language);
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!language || !text || text.length > 2000) return sendJson(res, 400, { error: 'This line cannot be spoken.' });
+    const line = {
+      text, language,
+      mood: MOODS.includes(body.mood) ? body.mood : 'calm',
+      tone: Object.hasOwn(TONES, body.tone) ? body.tone : 'normal',
+      gender: body.gender === 'female' ? 'female' : 'male',
+      slot: body.slot === 'manager' ? 'manager' : Math.round(clamp(body.slot, 0, 9, 0)),
+    };
+    try {
+      const file = await speech.speak(line, { payer, limit: clamp(body.limit, 1, 500, 10) });
+      return sendJson(res, 200, { file, payer, spent: speech.spent(payer) });
+    } catch (err) {
+      return sendJson(res, 502, { error: err.message, stop: Boolean(err.stop), payer, spent: speech.spent(payer) });
+    }
   }
 
   if (req.method === 'POST' && pathname === '/api/translate') {

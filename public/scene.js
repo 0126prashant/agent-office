@@ -6,6 +6,8 @@ const WALK_SPEED = 330;
 const PERSON_SCALE = 1.22;
 const SKIN = ['#e8b48c', '#c98d62', '#a86f48', '#d9a077', '#8a5a3b'];
 const HAIR_COLORS = ['#241a17', '#3b2620', '#17171c', '#4a2f22'];
+/** Which hair suits whom. Without a gender, any of them. */
+const HAIR_FOR = { male: [0, 2, 4], female: [1, 3] };
 const HAIR = [
   'M-15 -56 Q-16 -75 0 -75 Q16 -75 15 -56 Q10 -65 0 -66 Q-10 -65 -15 -56Z',
   'M-16 -42 Q-20 -76 0 -76 Q20 -76 16 -42 L11 -44 Q14 -62 4 -66 Q-12 -66 -11 -44Z',
@@ -76,7 +78,8 @@ function drawDesk(name, seat, color) {
     plate);
 }
 
-function drawPerson(name, index, color) {
+function drawPerson(name, index, color, gender) {
+  const styles = HAIR_FOR[gender] ?? HAIR.map((_, i) => i);
   const skin = SKIN[(index * 2 + 1) % SKIN.length];
   const mouth = svg('path', { d: FACES.calm[0] });
   const brows = svg('path');
@@ -100,7 +103,7 @@ function drawPerson(name, index, color) {
       svg('rect', { x: 12, y: -37, width: 7, height: 21, rx: 3.5, fill: color, class: 'arm right' }),
       svg('circle', { cy: -55, r: 14, fill: skin }),
       eyes,
-      svg('path', { d: HAIR[index % HAIR.length], fill: HAIR_COLORS[index % HAIR_COLORS.length] })),
+      svg('path', { d: HAIR[styles[index % styles.length]], fill: HAIR_COLORS[index % HAIR_COLORS.length] })),
     svg('g', { class: 'tick' }, svg('circle', { cx: 17, cy: -72, r: 9 }), svg('path', { d: 'M12.5 -72l3 3.5l6 -7' })),
     svg('g', { class: 'dots' }, svg('rect', { x: -21, y: -101, width: 42, height: 20, rx: 10 }),
       ...[-10, 0, 10].map((cx) => svg('circle', { cx, cy: -91, r: 3 }))),
@@ -224,9 +227,9 @@ export function createScene(root, { onPick }) {
     return new Promise((resolve) => { person.arrived = resolve; });
   }
 
-  function add(name, index, color, seat, start) {
+  function add(name, index, color, seat, start, gender) {
     const desk = name === BOSS ? null : drawDesk(name, seat, color);
-    const person = { name, ...drawPerson(name, index, color), desk, seat, x: start.x, y: start.y, row: start.row, path: [], arrived: null };
+    const person = { name, ...drawPerson(name, index, color, gender), desk, seat, x: start.x, y: start.y, row: start.row, path: [], arrived: null };
     people.set(name, person);
     stage.append(person.node);
     if (desk) {
@@ -262,8 +265,8 @@ export function createScene(root, { onPick }) {
     async enter(team, pause) {
       layout = makeLayout(team.length);
       const walks = [];
-      for (const [i, { name, color }] of team.entries()) {
-        const person = add(name, i + 1, color, layout.seats[i], { ...DOOR, row: 0 });
+      for (const [i, { name, color, gender }] of team.entries()) {
+        const person = add(name, i + 1, color, layout.seats[i], { ...DOOR, row: 0 }, gender);
         walks.push(walk(person, person.seat));
         await pause(450);
       }

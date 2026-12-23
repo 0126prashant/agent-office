@@ -1,4 +1,5 @@
 import { createScene } from './scene.js';
+import { createSound } from './sound.js';
 import { createWords } from './words.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +27,10 @@ let tones = { now: {}, chosen: { everyone: 'auto', own: {} } };
 let replayed = [];
 let aiCost = null;
 let translating = 0;
+let canSpeak = false;
+let audioCost = { inr: 0, calls: 0 };
+/** The one line being played after a click on its Play button. */
+let single = null;
 
 /** Builds an element. Text is always added as plain text, never as HTML. */
 function el(tag, props = {}, ...children) {
@@ -59,6 +64,16 @@ const words = createWords({
     $('style-note').textContent = `Could not translate: ${message}. Choose the language again to retry.`;
   },
 });
+const sound = createSound({
+  onSpent(spent) {
+    audioCost = spent;
+    drawCost();
+  },
+  onProblem(message, stop) {
+    if (stop) setVoices(false);
+    $('style-note').textContent = message;
+  },
+});
 const say = words.node;
 /** Each item is a text and the language it was written in. */
 const bullets = (items, languages) => el('ul', {}, ...items.map((item, i) =>
@@ -66,8 +81,9 @@ const bullets = (items, languages) => el('ul', {}, ...items.map((item, i) =>
 
 function drawCost() {
   const parts = [];
-  if (aiCost) parts.push(`${player.live ? 'Cost so far' : 'This run cost'}: ₹${aiCost.inr.toFixed(2)} (${aiCost.calls} AI calls)`);
+  if (aiCost) parts.push(`${player.live ? 'AI' : 'AI when recorded'}: ₹${aiCost.inr.toFixed(2)} (${aiCost.calls} calls)`);
   if (translating) parts.push(`Translating: ₹${translating.toFixed(2)}`);
+  if (audioCost.inr) parts.push(`Audio: ₹${audioCost.inr.toFixed(2)} (${audioCost.calls} ${audioCost.calls === 1 ? 'call' : 'calls'})`);
   $('cost').textContent = parts.join(' · ');
   $('cost').hidden = !parts.length;
 }
@@ -161,13 +177,62 @@ function addLine(line) {
 const addNewsToChat = (title, text, language) => addLine(el('li', { className: 'news' },
   el('p', {}, el('strong', {}, 'Surprise: ', say(title, language))), el('p', {}, say(text, language))));
 
-function addToChat({ from, to, text, why, mood, language }) {
+/** The sound of a message, in the language now on the page. */
+async function soundFor(message) {
+  await words.ready([message.text], message.language);
+  return sound.get({ ...message, ...words.shown(message.text, message.language) }, Number($('audio-limit').value) || 10);
+}
+
+function setVoices(on) {
+  for (const id of ['voices', 'start-voices']) $(id).checked = on;
+  $('audio-limit-label').hidden = !on;
+}
+
+function stopSingle() {
+  if (!single) return;
+  const { audio, button } = single;
+  single = null;
+  audio.pause();
+  button.textContent = 'Play';
+  player.hold('listening', false);
+}
+
+/** Plays one message. The office waits meanwhile. */
+async function playSingle(message, button) {
+  const again = single?.button === button;
+  stopSingle();
+  if (again) return;
+  const mine = { audio: new Audio(), button };
+  single = mine;
+  button.textContent = 'Loading';
+  $('style-note').textContent = '';
+  player.hold('listening', true);
+  const url = await soundFor(message);
+  if (single !== mine) return;
+  if (!url) return stopSingle();
+  button.textContent = 'Stop';
+  mine.audio.src = url;
+  mine.audio.onended = mine.audio.onerror = () => single === mine && stopSingle();
+  mine.audio.play().catch(() => single === mine && stopSingle());
+}
+
+function playButton(message) {
+  const button = el('button', { type: 'button', className: 'play', textContent: 'Play' });
+  button.setAttribute('aria-label', `Play what ${message.from} said`);
+  button.onclick = () => playSingle(message, button);
+  return button;
+}
+
+function addToChat(message) {
+  const { from, to, text, why, mood, language } = message;
   const listener = { Everyone: 'everyone', Boss: 'you' }[to] ?? to;
   const speaker = from === BOSS ? 'You' : from;
   addLine(el('li', { className: mood === 'angry' ? 'angry' : '' }, face(from), el('div', {},
     el('p', { className: 'who' }, el('strong', { textContent: speaker }), ` to ${listener}`),
     el('p', { className: 'said' }, say(text, language)),
-    why ? more('Why?', el('p', {}, say(why, language))) : null)));
+    from === BOSS ? null : el('div', { className: 'extras' },
+      why ? more('Why?', el('p', {}, say(why, language))) : null,
+      canSpeak ? playButton(message) : null))));
 }
 
 function drawPlan(plan) {
@@ -202,17 +267,21 @@ const show = {
     $('thinking').textContent = '';
     hideBubble();
     if (!player.fast) await words.ready([message.text, message.why], message.language);
+    const spoken = $('voices').checked && message.from !== BOSS && !player.fast ? soundFor(message) : null;
     await scene.meet(message.from, message.to);
+    const url = spoken && await player.wait(spoken, 12_000);
     scene.mark('alarmed', null);
     scene.setMood(message.from, message.mood);
     addToChat(message);
     if (player.fast) return;
     showBubble(message);
-    await player.pause(readingTime(message.text));
+    const heard = url && await player.listen(url, () => $('voices').checked);
+    await player.pause(heard ? 350 : readingTime(message.text));
   },
   async hired(data) {
     hideBubble();
     team = new Map(data.team.map((p, i) => [p.name, { ...p, language: data.language, color: COLORS[i], decisions: [], done: false }]));
+    sound.setTeam(data.team);
     if (data.now) tones = { now: data.now, chosen: data.chosen };
     drawTeam();
     drawListeners();
@@ -306,8 +375,55 @@ function createPlayer({ live }) {
         left -= (performance.now() - started) * speedNow + 1;
       }
     },
+    /** Waits for something, but not for ever and not after Skip. */
+    async wait(promise, ms) {
+      let result;
+      let ready = false;
+      promise.then((value) => {
+        result = value;
+        ready = true;
+        wake();
+      });
+      const until = performance.now() + ms;
+      while (!ready && !self.fast && !cancelled && performance.now() < until) await sleep(until - performance.now());
+      return result;
+    },
+    /** Plays a spoken line to its end. Says whether that worked. */
+    async listen(url, wanted) {
+      const audio = new Audio(url);
+      let over = false;
+      let failed = false;
+      audio.onended = () => { over = true; wake(); };
+      const fail = (err) => {
+        if (err?.name === 'AbortError') return;
+        if (err?.name === 'NotAllowedError') $('style-note').textContent = 'The browser blocked the sound. Click anywhere on the page to hear the voices.';
+        failed = true;
+        wake();
+      };
+      audio.onerror = fail;
+      while (!over && !failed && !self.fast && !cancelled && !bossWaiting && wanted()) {
+        if (isHeld()) audio.pause();
+        else {
+          // Faster than this, nobody can follow the words.
+          audio.playbackRate = Math.min(1.75, Math.max(0.8, speed));
+          if (audio.paused) audio.play().catch(fail);
+        }
+        await sleep(Infinity);
+      }
+      audio.pause();
+      return !failed;
+    },
+    /** Makes a waiting line look again at whether it should go on. */
+    check: () => wake(),
+    /** Gets the next spoken line early, so there is no gap before it. */
+    prepare() {
+      if (self.fast || cancelled || !$('voices').checked) return;
+      const next = queue.find(({ type }) => type === 'message');
+      if (next && next.data.from !== BOSS) soundFor(next.data);
+    },
     add(event) {
       queue.push(event);
+      if (event.type === 'message' && busy) self.prepare();
       if (!busy) play();
     },
     /** Cuts the reading time short until the boss has been heard. */
@@ -357,6 +473,7 @@ function createPlayer({ live }) {
       if (cancelled) return;
       const { id, type, data } = queue.shift();
       current = id;
+      if (type === 'message') self.prepare();
       if (self.fast && id > fastUntil) {
         self.fast = false;
         scene.hurry(false);
@@ -445,6 +562,7 @@ function finish(message) {
   $('controls').hidden = true;
   $('boss').hidden = true;
   $('tones').hidden = true;
+  $('voices-label').hidden = true;
   scene.mark('thinks', null);
   $('thinking').textContent = '';
   $('stop').hidden = true;
@@ -453,8 +571,10 @@ function finish(message) {
   $('ending').hidden = false;
 }
 
-function openOffice(goal, { live, language, events = [] }) {
+function openOffice(goal, { live, language, events = [], payer = crypto.randomUUID() }) {
   clearOffice({ live });
+  sound.open(payer);
+  $('voices-label').hidden = !canSpeak;
   replayed = events;
   $('language').querySelector('[value="original"]').hidden = live;
   $('language').querySelector('[value="original"]').disabled = live;
@@ -480,6 +600,7 @@ function watch(id) {
 }
 
 function clearOffice({ live = false } = {}) {
+  if (player) stopSingle();
   player?.cancel();
   player = createPlayer({ live });
   team = new Map();
@@ -487,6 +608,7 @@ function clearOffice({ live = false } = {}) {
   replayed = [];
   aiCost = null;
   translating = 0;
+  audioCost = { inr: 0, calls: 0 };
   tones = { now: {}, chosen: { everyone: 'auto', own: {} } };
   scene.reset();
   scene.setBoard('Hiring', 'the team');
@@ -519,7 +641,7 @@ $('start').addEventListener('submit', async (event) => {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
-    openOffice(goal, { live: true, language });
+    openOffice(goal, { live: true, language, payer: data.id });
     tones.chosen.everyone = tone;
     drawTone();
     watch(data.id);
@@ -551,6 +673,17 @@ $('language').addEventListener('change', async () => {
     $('style-note').textContent = 'The app did not answer, so the team will keep its old language.';
   });
 });
+
+for (const id of ['voices', 'start-voices']) {
+  $(id).addEventListener('change', () => {
+    setVoices($(id).checked);
+    localStorage.setItem('voices', $(id).checked ? 'on' : 'off');
+    $('style-note').textContent = '';
+    player?.check();
+    player?.prepare();
+  });
+}
+$('audio-limit').addEventListener('change', () => localStorage.setItem('audio-limit', $('audio-limit').value));
 
 $('tone-who').addEventListener('change', drawTone);
 
@@ -635,6 +768,11 @@ for (const list of [$('start-tone'), $('tone')]) {
 }
 
 const status = await fetch('/api/status').then((r) => r.json());
+canSpeak = status.voices;
+$('audio-limit').value = localStorage.getItem('audio-limit') || 10;
+setVoices(canSpeak && localStorage.getItem('voices') === 'on');
+$('start-voices').disabled = !canSpeak;
+if (!canSpeak) $('voices-note').textContent = status.practice ? 'There are no voices in practice mode.' : 'To hear voices, add a Sarvam key to the .env file.';
 if (status.practice) {
   $('notice').textContent = 'Practice mode: these are ready-made wedding replies, not real AI. No money is spent, and the cost shown is only an example.';
   $('notice').hidden = false;
@@ -643,7 +781,8 @@ if (status.practice) {
   $('notice').hidden = false;
 }
 if (status.running) {
-  openOffice(status.running.goal, { live: true, language: status.running.language });
+  openOffice(status.running.goal, { live: true, language: status.running.language, payer: status.running.id });
+  if (status.running.audio.inr) audioCost = status.running.audio;
   player.catchUp(status.running.lastEvent);
   watch(status.running.id);
 } else {
