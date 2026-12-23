@@ -42,6 +42,8 @@ textarea { width: 100%; resize: vertical; }
 .options { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; }
 .options label { display: grid; gap: 4px; color: var(--soft); font-size: 14px; }
 .options input { width: 150px; font-size: 16px; color: var(--text); }
+.options .check { display: flex; align-items: center; gap: 8px; font-size: 16px; color: var(--text); min-height: 46px; }
+.options .check input { width: 20px; height: 20px; accent-color: var(--main); margin: 0; }
 .options button { margin-left: auto; }
 
 main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: start; }
@@ -116,11 +118,17 @@ details p { margin: 4px 0 0; }
 .eyes { fill: #1b1512; }
 .eyes path { fill: none; stroke: #1b1512; stroke-width: 1.5; stroke-linecap: round; }
 .away .eyes { display: none; }
+.eyes .open { fill: #6d2a22; }
 .ring { fill: none; stroke: #ffd24a; stroke-width: 4; opacity: 0; }
 .speaking:not(.seated) .ring { opacity: 1; }
 .speaking .plate { fill: #ffd24a; }
 .tick, .dots { display: none; }
 .done .tick, .thinks .dots { display: block; }
+.alert { display: none; }
+.alarmed .alert { display: block; animation: hop .5s ease-out 3; }
+.alarmed .tick, .alarmed .dots { display: none; }
+.alert circle { fill: #d6402b; }
+.alert text { fill: #fff; font-size: 19px; font-weight: 800; text-anchor: middle; }
 .tick circle { fill: #1f8f5f; }
 .tick path { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .dots rect { fill: #fff; }
@@ -131,9 +139,19 @@ details p { margin: 4px 0 0; }
 .walking .body { animation: bob .32s infinite; }
 .walking :is(.leg.left, .arm.right) { animation: swing .64s ease-in-out infinite; }
 .walking :is(.leg.right, .arm.left) { animation: swing .64s ease-in-out -.32s infinite; }
+@keyframes hop { 40% { transform: translateY(-8px); } }
 @keyframes swing { 0%, 100% { transform: rotate(24deg); } 50% { transform: rotate(-24deg); } }
 @keyframes bob { 50% { transform: translateY(-2.5px); } }
 @keyframes blink { 0%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+#news {
+  position: absolute; left: 10px; top: 10px; width: min(420px, 45%);
+  padding: 12px 16px; border-radius: 12px; border-left: 8px solid #d6402b;
+  background: #fff; color: #1b2624; box-shadow: 0 6px 30px rgb(0 0 0 / .4);
+}
+#news strong { display: block; font-size: 19px; margin-bottom: 4px; }
+#chat .news { display: block; padding: 10px 14px; border-radius: 10px; background: var(--notice); }
+#chat .news p { margin: 0; }
 
 #bubble {
   position: absolute; width: max-content; max-width: min(300px, 46%); padding: 9px 13px; border-radius: 12px;
@@ -170,8 +188,10 @@ details p { margin: 4px 0 0; }
   /* Keep its space between messages, so the page does not jump. */
   #bubble[hidden] { display: block !important; visibility: hidden; }
   #bubble strong { display: block; }
+  #news { position: static; width: auto; margin-top: 8px; min-height: 110px; box-shadow: none; }
+  #news:not([hidden]) + #bubble { display: none !important; }
   .plate, .label { font-size: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dots circle { animation: none; }
+  .dots circle, .alarmed .alert { animation: none; }
 }

@@ -41,6 +41,46 @@ test('a team of one works', async (t) => {
   assert.deepEqual(of('end')[0], { reason: 'finished' });
 });
 
+test('surprises reopen the work and the person hit by them answers first', async (t) => {
+  const { events, of } = await run(t);
+  assert.equal(of('surprise').length, 2);
+  events.forEach((event, i) => {
+    if (event.type !== 'surprise') return;
+    const later = events.slice(i + 1);
+    assert.equal(later.find((e) => e.type === 'agent').data.done, false);
+    assert.equal(later.find((e) => e.type === 'message').data.from, event.data.affects);
+  });
+  assert.equal(of('plan')[0].surprises.length, 1);
+});
+
+test('surprises can be turned off, and a failed one does not stop the work', async (t) => {
+  assert.equal((await run(t, { surprises: false })).of('surprise').length, 0);
+  const failed = await run(t, { override: ({ kind }) => (kind === 'surprise' ? {} : undefined) });
+  assert.equal(failed.of('surprise').length, 0);
+  assert.equal(failed.of('end')[0].reason, 'finished');
+});
+
+test('a finished person given new work gets to answer before the Manager speaks again', async (t) => {
+  let asked = false;
+  const { of } = await run(t, {
+    surprises: false,
+    override: ({ kind, user }) => {
+      if (kind !== 'check' || asked || user.includes('still working')) return undefined;
+      asked = true;
+      return { to: 'Ravi', say: 'Please add a kids menu.', needs_answer: true, finished: false };
+    },
+  });
+  const messages = of('message');
+  const i = messages.findIndex((m) => m.text === 'Please add a kids menu.');
+  assert.ok(i > 0);
+  assert.equal(messages[i + 1].from, 'Ravi');
+});
+
+test('everyone in a team has a different nature', () => {
+  const team = readTeam({ team: Array.from({ length: 10 }, (_, i) => ({ name: `P${i}`, task: 'y' })) }, 10);
+  assert.equal(new Set(team.map((a) => a.nature.label)).size, 10);
+});
+
 test('the team never goes above the limit and names stay unique', () => {
   const person = (name) => ({ name, role: 'x', task: 'y' });
   const many = Array.from({ length: 15 }, (_, i) => person(`P${i}`));

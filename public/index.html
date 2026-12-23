@@ -28,6 +28,7 @@
       <label>Cost limit (₹)
         <input id="cost-limit" type="number" min="1" max="500" value="20" required>
       </label>
+      <label class="check"><input id="surprises" type="checkbox" checked> Add surprises</label>
       <button type="submit">Start work</button>
     </div>
     <p id="error" class="error" role="alert"></p>
@@ -38,6 +39,7 @@
       <p id="goal-shown" class="goal"></p>
       <div id="room">
         <svg id="scene" role="img" aria-label="The office. Everything said here is also in the chat."></svg>
+        <div id="news" aria-hidden="true" hidden><strong></strong><span></span></div>
         <div id="bubble" aria-hidden="true" hidden><strong></strong><span></span></div>
       </div>
       <p id="thinking" class="thinking"></p>

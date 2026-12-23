@@ -53,6 +53,7 @@ function drawTeam() {
   $('person').replaceChildren(
     el('p', {}, el('strong', { textContent: person.name }), ` (${person.role})`),
     el('p', { textContent: `Job: ${person.task}` }),
+    el('p', { textContent: `Nature: ${person.nature}` }),
     el('p', { textContent: `Cares about: ${person.cares}` }),
     ...(person.doing && !person.done ? [el('p', { textContent: `Now: ${person.doing}` })] : []),
     ...(person.decisions.length ? [el('p', { textContent: 'Decided so far:' }), bullets(person.decisions)] : [el('p', { textContent: 'No decisions yet.' })]));
@@ -99,15 +100,22 @@ function placeBubble(name) {
   bubble.style.setProperty('--tail', `${side ? middle - top : x - left}px`);
 }
 
-function addToChat({ from, to, text, why }) {
+function addLine(line) {
   const chat = $('chat');
   const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
+  chat.append(line);
+  if (atBottom) chat.scrollTop = chat.scrollHeight;
+}
+
+const addNewsToChat = (title, text) => addLine(el('li', { className: 'news' },
+  el('p', {}, el('strong', { textContent: `Surprise: ${title}` })), el('p', { textContent: text })));
+
+function addToChat({ from, to, text, why }) {
   const listener = { Everyone: 'everyone', Boss: 'you' }[to] ?? to;
-  chat.append(el('li', {}, face(from), el('div', {},
+  addLine(el('li', {}, face(from), el('div', {},
     el('p', { className: 'who' }, el('strong', { textContent: from }), ` to ${listener}`),
     el('p', { className: 'said', textContent: text }),
     why ? more('Why?', el('p', { textContent: why })) : null)));
-  if (atBottom) chat.scrollTop = chat.scrollHeight;
 }
 
 function drawPlan(plan) {
@@ -120,6 +128,7 @@ function drawPlan(plan) {
     ...(plan.costs.length ? [el('h3', { textContent: 'Costs' }), el('table', {},
       el('tbody', {}, ...plan.costs.map((c) => row('td', c.item, rupees(c.amount)))),
       el('tfoot', {}, row('th', 'Total', rupees(total))))] : []),
+    ...(plan.surprises.length ? [el('h3', { textContent: 'Surprises and how the team dealt with them' }), bullets(plan.surprises.map((s) => `${s.what} ${s.fix}`))] : []),
     ...(plan.open.length ? [el('h3', { textContent: 'Still to decide' }), bullets(plan.open)] : []),
     el('p', { className: 'who', textContent: 'This is a simulation. Prices and bookings are made up.' }),
   ]);
@@ -135,6 +144,8 @@ const show = {
     $('thinking').textContent = '';
     hideBubble();
     await scene.meet(message.from, message.to);
+    scene.mark('alarmed', null);
+    scene.setMood(message.from, message.mood);
     addToChat(message);
     if (player.fast) return;
     showBubble(message.from, message.text);
@@ -145,6 +156,19 @@ const show = {
     team = new Map(data.team.map((p, i) => [p.name, { ...p, color: COLORS[i], decisions: [], done: false }]));
     drawTeam();
     await scene.enter([...team.values()], player.pause);
+  },
+  async surprise({ title, text, affects }) {
+    scene.mark('thinks', null);
+    $('thinking').textContent = '';
+    hideBubble();
+    await scene.alarm(affects);
+    addNewsToChat(title, text);
+    if (player.fast) return;
+    $('news').querySelector('strong').textContent = title;
+    $('news').querySelector('span').textContent = text;
+    $('news').hidden = false;
+    await player.pause(readingTime(`${title} ${text}`));
+    $('news').hidden = true;
   },
   agent({ name, doing, done, decisions }) {
     Object.assign(team.get(name), { doing, done, decisions });
@@ -256,7 +280,7 @@ function clearOffice() {
   hideBubble();
   $('chat').replaceChildren();
   $('team').replaceChildren(el('p', { textContent: 'The Manager is choosing people.' }));
-  for (const id of ['plan', 'ending', 'cost', 'again', 'skip', 'person']) $(id).hidden = true;
+  for (const id of ['news', 'plan', 'ending', 'cost', 'again', 'skip', 'person']) $(id).hidden = true;
 }
 
 $('start').addEventListener('submit', async (event) => {
@@ -269,7 +293,7 @@ $('start').addEventListener('submit', async (event) => {
     const response = await fetch('/api/runs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ goal, maxAgents: $('max-agents').value, costLimit: $('cost-limit').value }),
+      body: JSON.stringify({ goal, maxAgents: $('max-agents').value, costLimit: $('cost-limit').value, surprises: $('surprises').checked }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);

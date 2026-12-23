@@ -24,7 +24,7 @@ if (practice) {
 
 const runs = new Map();
 
-function startRun({ goal, maxAgents, costLimit, config }) {
+function startRun({ goal, maxAgents, costLimit, surprises, config }) {
   const run = { id: randomUUID(), goal, events: [], listeners: new Set(), stop: new AbortController(), ended: false };
   runs.set(run.id, run);
   const emit = (type, data) => {
@@ -33,7 +33,7 @@ function startRun({ goal, maxAgents, costLimit, config }) {
     if (type === 'end') run.ended = true;
     for (const send of run.listeners) send(event);
   };
-  runOffice({ goal, maxAgents, costLimit, config, signal: run.stop.signal, emit }).then(async () => {
+  runOffice({ goal, maxAgents, costLimit, surprises, config, signal: run.stop.signal, emit }).then(async () => {
     if (practice) return;
     await mkdir(RUNS_DIR, { recursive: true });
     const name = `${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
@@ -101,6 +101,7 @@ async function handle(req, res) {
       goal,
       maxAgents: Math.round(clamp(body.maxAgents, 1, 10, 10)),
       costLimit: clamp(body.costLimit, 1, 500, 20),
+      surprises: body.surprises !== false,
       config,
     });
     return sendJson(res, 201, { id: run.id });

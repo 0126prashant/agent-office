@@ -16,17 +16,19 @@ To look around without a key or any cost, run `npm run practice`. It plays ready
 
 ## How a run works
 
-1. **Hiring:** the Manager reads the goal and picks 1 to 10 people. Each has a job, a nature and something they care about.
+1. **Hiring:** the Manager reads the goal and picks 1 to 10 people. Each has a job and something they care about. The app then gives everyone a different nature at random, such as a tough bargainer or a careful worrier, so the same goal plays out differently each time.
 2. **Talking:** one person speaks at a time. The person spoken to answers next, or else whoever has been quiet longest. Someone who has finished speaks again only if they are asked something. The Manager checks in regularly and settles arguments.
-3. **Final plan:** the Manager writes up what was decided, the costs, and what is still open.
+3. **Surprises:** something goes wrong with a thing the team already decided, such as a price going up or a booking being cancelled. The person it hits must answer first, and the plan has to change. Teams of up to 3 get one surprise, larger teams get two. You can turn this off on the start page.
+4. **Final plan:** the Manager writes up what was decided, the costs, how the surprises were handled, and what is still open.
 
-Talking stops when the work is done, when it reaches 60 turns or fewer (smaller teams get less), or when 85% of the cost limit is used. The rest is kept for writing the plan. One AI call can go slightly past the limit, because its cost is only known afterwards.
+Talking stops when the work is done, when it runs out of turns (at most 70, fewer for smaller teams), or when 85% of the cost limit is used. The rest is kept for writing the plan. One AI call can go slightly past the limit, because its cost is only known afterwards.
 
 ## The office
 
 - New people walk in through the door and go to their desks. The Manager sits at the top.
 - To talk to someone, a person walks over to their desk. The words show in a speech bubble, and the full chat is at the side.
-- Click a person, or their name under the picture, to see their job and decisions. A green tick means they have finished.
+- Click a person, or their name under the picture, to see their job and decisions. A green tick means they have finished, and a red mark means a surprise has hit their work.
+- Faces change with the mood: calm, happy, excited, worried or annoyed.
 - Each bubble stays long enough to read, so the office can run a little behind the AI. **Skip to the plan** appears once the AI is done.
 
 ## Files
@@ -34,6 +36,7 @@ Talking stops when the work is done, when it reaches 60 turns or fewer (smaller 
 | File | What it does |
 |---|---|
 | `src/office.js` | Runs the team: hiring, whose turn it is, when to stop |
+| `src/people.js` | The list of natures, moods and kinds of surprises |
 | `src/prompts.js` | What the Manager and agents are told, including how to talk |
 | `src/ai.js` | Talks to the AI service, retries, and adds up the cost |
 | `src/server.js` | Small local server. Only this computer can open it |
@@ -48,5 +51,5 @@ Finished runs are saved in `runs/`. That folder and `.env` are never uploaded to
 
 - [x] Phase 1: agent brain with a plain chat view
 - [x] Phase 2: 2D office with walking characters and speech bubbles
-- [ ] Phase 3: stronger personalities and surprises, such as a vendor cancelling
+- [x] Phase 3: stronger personalities and surprises, such as a vendor cancelling
 - [ ] Phase 4: pause, speed, replay, and joining the talk as the boss

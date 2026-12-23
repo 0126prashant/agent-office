@@ -5,10 +5,10 @@ import http from 'node:http';
  * and by practice mode, so the app can be tried without a key or any cost.
  */
 const TEAM = [
-  { name: 'Meena', role: 'Guests', task: 'Confirm the guest count and their needs.', personality: 'warm and careful', cares: 'every guest feeling welcome' },
-  { name: 'Ravi', role: 'Catering', task: 'Choose the menu and the caterer.', personality: 'proud of good food', cares: 'tasty food for all' },
-  { name: 'Arjun', role: 'Budget', task: 'Keep all costs inside the budget.', personality: 'strict and direct', cares: 'spending less' },
-  { name: 'Kavya', role: 'Tents and decor', task: 'Arrange the tents, stage and flowers.', personality: 'creative', cares: 'a beautiful look' },
+  { name: 'Meena', role: 'Guests', task: 'Confirm the guest count and their needs.', cares: 'every guest feeling welcome' },
+  { name: 'Ravi', role: 'Catering', task: 'Choose the menu and the caterer.', cares: 'tasty food for all' },
+  { name: 'Arjun', role: 'Budget', task: 'Keep all costs inside the budget.', cares: 'spending less' },
+  { name: 'Kavya', role: 'Tents and decor', task: 'Arrange the tents, stage and flowers.', cares: 'a beautiful look' },
 ];
 const LINES = {
   Meena: [
@@ -18,14 +18,15 @@ const LINES = {
   Ravi: [
     { to: 'Arjun', say: 'I want two food counters, veg and non-veg. It will cost 4 lakh 20 thousand.', why: 'Mixing both would upset the veg guests.', decision: '', doing: 'Comparing caterers' },
     { to: 'Arjun', say: 'Fine, I will drop two starters. That brings it to 3 lakh 80 thousand, but both counters stay.', why: 'I can save money without hurting the main food.', decision: 'Two food counters for 3,80,000 rupees', doing: 'Booking the caterer', done: true },
+    { to: 'Everyone', say: 'Oh no, not today! Okay, I called another caterer. Same menu, but it costs 15 thousand more.', why: 'We cannot have a wedding without food.', decision: 'New caterer for 3,95,000 rupees, replaces the old one', doing: 'Booking the new caterer', mood: 'worried', done: true },
   ],
   Arjun: [
-    { to: 'Ravi', say: 'That is too high. I can give you 3 lakh 80 thousand and not more.', why: 'The tent still has to be paid for.', decision: 'Food limit is 3,80,000 rupees', doing: 'Checking costs' },
+    { to: 'Ravi', say: 'That is too high. I can give you 3 lakh 80 thousand and not more.', why: 'The tent still has to be paid for.', mood: 'annoyed', decision: 'Food limit is 3,80,000 rupees', doing: 'Checking costs' },
     { to: 'Kavya', say: 'Kavya, the decor has to stay under 2 lakh 50 thousand.', why: 'We need to keep some money for surprises.', decision: 'Decor limit is 2,50,000 rupees', doing: 'Adding up costs', done: true },
   ],
   Kavya: [
     { to: 'Arjun', say: 'Real flowers alone cost 1 lakh. Can I use real ones only on the stage?', why: 'The stage is in all the photos.', decision: '', doing: 'Pricing flowers' },
-    { to: 'Everyone', say: 'Decided. Real flowers on the stage, cloth decor in the tent. The total is 2 lakh 40 thousand.', why: 'It looks good and fits the limit.', decision: 'Tent and decor for 2,40,000 rupees', doing: 'Booking the tent', done: true },
+    { to: 'Everyone', say: 'Decided. Real flowers on the stage, cloth decor in the tent. The total is 2 lakh 40 thousand.', why: 'It looks good and fits the limit.', mood: 'happy', decision: 'Tent and decor for 2,40,000 rupees', doing: 'Booking the tent', done: true },
   ],
 };
 const PLAN = {
@@ -35,7 +36,8 @@ const PLAN = {
     { heading: 'Food', points: ['Two counters, veg and non-veg.', 'Two starters were dropped to save money.'] },
     { heading: 'Tent and decor', points: ['Real flowers on the stage only.', 'Cloth decor inside the tent.'] },
   ],
-  costs: [{ item: 'Food', amount: 380000 }, { item: 'Tent and decor', amount: 240000 }],
+  surprises: [{ what: 'The caterer cancelled.', fix: 'Ravi found another one for 15,000 rupees more.' }],
+  costs: [{ item: 'Food', amount: 395000 }, { item: 'Tent and decor', amount: 240000 }],
   open: ['The wedding date is not fixed yet.'],
 };
 
@@ -63,7 +65,12 @@ export function startFakeAi({ delayMs = 0, override } = {}) {
     if (answer === undefined && kind === 'turn') {
       const name = system.match(/^You are (\w+)/)[1];
       const before = (user.match(new RegExp(`^${name} to `, 'gm')) ?? []).length;
-      answer = LINES[name][Math.min(before, 1)];
+      answer = LINES[name][Math.min(before, LINES[name].length - 1)];
+    }
+    if (answer === undefined && kind === 'surprise') {
+      answer = /^Ravi \(.*\n  - Two/m.test(user)
+        ? { title: 'The caterer cancelled', text: 'The caterer just called. Their kitchen has flooded, so they cannot cook for the wedding.', affects: 'Ravi' }
+        : { title: 'Twenty more guests', text: 'Twenty more relatives just said they are coming.', affects: 'Meena' };
     }
     if (answer === undefined && kind === 'check') {
       const finished = !user.includes('still working');

@@ -1,10 +1,14 @@
 import { AiError, createAi } from './ai.js';
-import { checkPrompt, describeState, finalPrompt, hirePrompt, turnPrompt } from './prompts.js';
+import { MOODS, NATURES, SURPRISE_KINDS, shuffle } from './people.js';
+import { checkPrompt, describeState, finalPrompt, hirePrompt, surprisePrompt, turnPrompt } from './prompts.js';
 
 export const MANAGER = 'Manager';
 const EVERYONE = 'Everyone';
 const BOSS = 'Boss';
+const NEWS = 'News';
 const MAX_BACK_AND_FORTH = 4;
+/** Turns the team gets to deal with one surprise before the next can come. */
+const TURNS_TO_RECOVER = 5;
 /** Part of the cost limit kept aside so the final plan can still be written. */
 const TALK_SHARE = 0.85;
 
@@ -13,18 +17,19 @@ const text = (value, max = 600) =>
 const list = (value) => (Array.isArray(value) ? value : []);
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 
-export function readTeam(answer, maxAgents) {
+export function readTeam(answer, maxAgents, random = Math.random) {
+  const natures = shuffle(NATURES, random);
   const team = [];
   for (const raw of list(answer.team)) {
     const name = text(raw?.name, 30);
     const task = text(raw?.task);
     if (!name || !task) continue;
-    if ([MANAGER, EVERYONE, BOSS, ...team.map((a) => a.name)].some((used) => sameName(used, name))) continue;
+    if ([MANAGER, EVERYONE, BOSS, NEWS, ...team.map((a) => a.name)].some((used) => sameName(used, name))) continue;
     team.push({
       name,
       role: text(raw.role, 40) || 'Helper',
       task,
-      personality: text(raw.personality, 200) || 'calm and practical',
+      nature: natures[team.length],
       cares: text(raw.cares, 200) || 'doing the job well',
       decisions: [],
       done: false,
@@ -45,6 +50,9 @@ export function readPlan(answer) {
     costs: list(answer.costs)
       .map((c) => ({ item: text(c?.item, 160), amount: Number(c?.amount) }))
       .filter((c) => c.item && Number.isFinite(c.amount) && c.amount > 0),
+    surprises: list(answer.surprises)
+      .map((s) => ({ what: text(s?.what), fix: text(s?.fix) }))
+      .filter((s) => s.what && s.fix),
     open: list(answer.open).map((o) => text(o)).filter(Boolean),
   };
 }
@@ -75,10 +83,16 @@ export function pickNext(team, messages) {
  * Runs one goal from start to finish and reports everything through `emit`.
  * It always finishes with exactly one `end` event.
  */
-export async function runOffice({ goal, maxAgents = 10, costLimit = 20, config, signal, emit, aiOptions }) {
+export async function runOffice({
+  goal, maxAgents = 10, costLimit = 20, surprises = true, config, signal, emit, aiOptions, random = Math.random,
+}) {
   const ai = createAi(config, { ...aiOptions, onCost: (cost) => emit('cost', cost) });
   const messages = [];
+  const kinds = shuffle(SURPRISE_KINDS, random);
+  const news = [];
   let team = [];
+  /** The person who still has to react to the latest news. */
+  let mustReact = null;
 
   const ask = (kind, prompt, user, options) => ai.ask({ kind, ...prompt, user, signal, ...options });
   const resolveName = (name, speaker) => {
@@ -90,7 +104,8 @@ export async function runOffice({ goal, maxAgents = 10, costLimit = 20, config, 
     const said = text(answer.say);
     if (!said) throw new AiError('The AI gave an empty reply.');
     const needsAnswer = answer.needs_answer === true || said.includes('?');
-    const message = { from, to, text: said, why: text(answer.why), needsAnswer };
+    const mood = MOODS.includes(answer.mood) ? answer.mood : 'calm';
+    const message = { from, to, text: said, why: text(answer.why), mood, needsAnswer };
     messages.push(message);
     emit('message', message);
   };
@@ -99,10 +114,10 @@ export async function runOffice({ goal, maxAgents = 10, costLimit = 20, config, 
     emit('thinking', { who: MANAGER, about: 'who to hire' });
     for (let attempt = 0; attempt < 2; attempt++) {
       const answer = await ask('hire', hirePrompt(maxAgents), `The boss's goal: ${goal}`, { maxTokens: 6000 });
-      team = readTeam(answer, maxAgents);
+      team = readTeam(answer, maxAgents, random);
       if (!team.length) continue;
       say(MANAGER, BOSS, { say: answer.say || 'I have picked the team. Let us start.', why: answer.why });
-      emit('hired', { team: team.map(({ name, role, task, personality, cares }) => ({ name, role, task, personality, cares })) });
+      emit('hired', { team: team.map(({ name, role, task, nature, cares }) => ({ name, role, task, nature: nature.label, cares })) });
       return;
     }
     throw new AiError('The Manager could not put a team together. Try writing the goal with more detail.');
@@ -117,10 +132,36 @@ export async function runOffice({ goal, maxAgents = 10, costLimit = 20, config, 
     );
     say(agent.name, resolveName(answer.to, agent.name), answer);
     agent.lastSpoke = turn;
+    if (mustReact === agent) mustReact = null;
     agent.done = answer.done === true;
     const decision = text(answer.decision, 300);
     if (decision && !agent.decisions.some((d) => sameName(d, decision))) agent.decisions.push(decision);
-    emit('agent', { name: agent.name, doing: text(answer.doing, 80), done: agent.done, decisions: agent.decisions });
+    agent.doing = text(answer.doing, 80);
+    showAgent(agent);
+  }
+
+  const showAgent = ({ name, doing, done, decisions }) => emit('agent', { name, doing, done, decisions: [...decisions] });
+
+  /** Something goes wrong with a thing the team has already decided. */
+  async function surprise() {
+    const kind = kinds[news.length % kinds.length];
+    const answer = await ask(
+      'surprise',
+      surprisePrompt(goal, kind, news),
+      `${describeState(team, messages)}\n\nWhat goes wrong now?`,
+    );
+    const title = text(answer.title, 80);
+    const what = text(answer.text, 500);
+    if (!title || !what) throw new AiError('The surprise was empty.');
+    const decided = team.filter((a) => a.decisions.length);
+    const agent = decided.find((a) => sameName(a.name, text(answer.affects, 40))) ?? decided[0];
+    news.push(`${title}: ${what}`);
+    messages.push({ from: NEWS, to: agent.name, text: what, needsAnswer: true });
+    mustReact = agent;
+    agent.done = false;
+    agent.doing = 'Dealing with a surprise';
+    emit('surprise', { title, text: what, affects: agent.name });
+    showAgent(agent);
   }
 
   async function managerTurn(turnsLeft) {
@@ -136,23 +177,44 @@ export async function runOffice({ goal, maxAgents = 10, costLimit = 20, config, 
   }
 
   async function discuss() {
-    const maxTurns = Math.min(60, 10 + team.length * 5);
+    const surpriseCount = !surprises ? 0 : team.length < 4 ? 1 : 2;
+    // The first comes when half the team has made choices, the second when nearly all have.
+    const decidedShare = () => team.filter((a) => a.decisions.length).length / team.length;
+    const surpriseDue = [0.5, 0.9];
+    const maxTurns = Math.min(60, 10 + team.length * 5) + surpriseCount * TURNS_TO_RECOVER;
+    let surprisesTried = 0;
+    let lastSurprise = -TURNS_TO_RECOVER;
     const checkEvery = Math.max(4, team.length + 1);
     let sinceCheck = 0;
     let failures = 0;
 
     for (let turn = 0; turn < maxTurns; turn++) {
       if (ai.usage.inr >= costLimit * TALK_SHARE) return 'cost';
-      const allDone = team.every((a) => a.done);
+      const waited = turn - lastSurprise >= TURNS_TO_RECOVER;
+      const timeToRecover = maxTurns - turn >= TURNS_TO_RECOVER;
+      if (surprisesTried < surpriseCount && waited && timeToRecover && turn > 0 && decidedShare() >= surpriseDue[surprisesTried]) {
+        surprisesTried++;
+        lastSurprise = turn;
+        try {
+          await surprise();
+        } catch (err) {
+          // The work can go on without a surprise.
+          if (signal.aborted || !(err instanceof AiError) || err.fatal) throw err;
+        }
+      }
       const next = pickNext(team, messages);
+      const last = messages.at(-1);
+      // Someone asked a question gets to answer it, even if all the work looks done.
+      const answering = last.needsAnswer && next === last.to;
+      const allDone = team.every((a) => a.done) && !answering;
       try {
-        if (allDone || next === MANAGER || sinceCheck >= checkEvery) {
+        if (!mustReact && (allDone || next === MANAGER || sinceCheck >= checkEvery)) {
           const finished = await managerTurn(maxTurns - turn);
           sinceCheck = 0;
           // The Manager cannot close before everyone has had a say.
           if (finished && team.every((a) => a.lastSpoke >= 0)) return 'finished';
         } else {
-          await agentTurn(team.find((a) => a.name === next), turn);
+          await agentTurn(mustReact ?? team.find((a) => a.name === next), turn);
           sinceCheck++;
         }
         failures = 0;

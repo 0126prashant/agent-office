@@ -13,6 +13,15 @@ const HAIR = [
   'M-15 -54 Q-21 -62 -14 -68 Q-14 -78 -4 -75 Q4 -81 10 -74 Q19 -72 16 -63 Q19 -58 15 -54 Q12 -64 0 -65 Q-12 -64 -15 -54Z',
 ];
 
+/** Mouth and eyebrows for each mood. */
+const FACES = {
+  calm: ['M-4 -47q4 3 8 0', ''],
+  happy: ['M-6 -48q6 7 12 0', ''],
+  excited: ['M-5 -49h10q-1 8 -5 8t-5 -8Z', 'M-8 -60q3 -2 6 0M2 -60q3 -2 6 0'],
+  worried: ['M-4 -45q4 -4 8 0', 'M-9 -58l6 -3M9 -58l-6 -3'],
+  annoyed: ['M-4 -46h8', 'M-9 -61l6 3M9 -61l-6 3'],
+};
+
 function svg(tag, attributes = {}, ...children) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
@@ -67,11 +76,15 @@ function drawDesk(name, seat, color) {
 
 function drawPerson(name, index, color) {
   const skin = SKIN[(index * 2 + 1) % SKIN.length];
+  const mouth = svg('path', { d: FACES.calm[0] });
+  const brows = svg('path');
   const eyes = svg('g', { class: 'eyes' },
     svg('circle', { cx: -5, cy: -54, r: 1.9 }), svg('circle', { cx: 5, cy: -54, r: 1.9 }),
-    svg('path', { d: 'M-4 -47q4 3 8 0' }));
+    mouth, brows);
   const label = svg('text', { y: 18, class: 'label' });
   label.textContent = name;
+  const mark = svg('text', { y: -84 });
+  mark.textContent = '!';
   const isManager = name === MANAGER;
   const node = svg('g', { class: 'person' },
     svg('ellipse', { class: 'ring', rx: 27, ry: 10 }),
@@ -89,11 +102,12 @@ function drawPerson(name, index, color) {
     svg('g', { class: 'tick' }, svg('circle', { cx: 17, cy: -72, r: 9 }), svg('path', { d: 'M12.5 -72l3 3.5l6 -7' })),
     svg('g', { class: 'dots' }, svg('rect', { x: -21, y: -101, width: 42, height: 20, rx: 10 }),
       ...[-10, 0, 10].map((cx) => svg('circle', { cx, cy: -91, r: 3 }))),
+    svg('g', { class: 'alert' }, svg('circle', { cy: -91, r: 13 }), mark),
     label);
   const title = svg('title');
   title.textContent = name;
   node.append(title);
-  return { node, eyes };
+  return { node, eyes, mouth, brows };
 }
 
 /** The office picture. It knows how people move, but nothing about the AI. */
@@ -266,6 +280,24 @@ export function createScene(root, { onPick }) {
       for (const person of people.values()) {
         for (const node of [person.node, person.desk]) node.classList.toggle(kind, person.name === name);
       }
+    },
+
+    setMood(name, mood) {
+      const person = people.get(name);
+      if (!person) return;
+      const [mouth, brows] = FACES[mood] ?? FACES.calm;
+      person.mouth.setAttribute('d', mouth);
+      person.mouth.classList.toggle('open', mood === 'excited');
+      person.brows.setAttribute('d', brows);
+    },
+
+    /** Everyone goes back to their desk and looks at the person with bad news. */
+    async alarm(name) {
+      const person = people.get(name);
+      await Promise.all([...people.values()].map((other) => walk(other, other.seat)));
+      for (const other of people.values()) look(other, person.x - other.x);
+      this.mark('alarmed', name);
+      this.setMood(name, 'worried');
     },
 
     setDone: (name, done) => people.get(name)?.node.classList.toggle('done', done),
