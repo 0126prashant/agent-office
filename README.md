@@ -17,7 +17,7 @@ To look around without a key or any cost, run `npm run practice`. It plays ready
 ## How a run works
 
 1. **Hiring:** the Manager reads the goal and picks 1 to 10 people. Each has a job, a nature and something they care about.
-2. **Talking:** one person speaks at a time. The person spoken to answers next, or else whoever has been quiet longest. The Manager checks in regularly and settles arguments.
+2. **Talking:** one person speaks at a time. The person spoken to answers next, or else whoever has been quiet longest. Someone who has finished speaks again only if they are asked something. The Manager checks in regularly and settles arguments.
 3. **Final plan:** the Manager writes up what was decided, the costs, and what is still open.
 
 Talking stops when the work is done, when it reaches 60 turns or fewer (smaller teams get less), or when 85% of the cost limit is used. The rest is kept for writing the plan. One AI call can go slightly past the limit, because its cost is only known afterwards.

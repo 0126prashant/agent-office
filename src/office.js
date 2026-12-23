@@ -54,6 +54,8 @@ export function pickNext(team, messages) {
   const quietFirst = [...team].sort((a, b) => a.done - b.done || a.lastSpoke - b.lastSpoke);
   const quietest = quietFirst.find((a) => a.name !== last.from) ?? quietFirst[0];
   if (last.to === EVERYONE) return quietest.name;
+  // Someone who has finished only speaks again if a reply is really needed.
+  if (!last.needsAnswer && team.find((a) => a.name === last.to)?.done) return quietest.name;
 
   const pair = new Set([last.from, last.to]);
   let backAndForth = 0;
@@ -86,7 +88,8 @@ export async function runOffice({ goal, maxAgents = 10, costLimit = 20, config, 
   const say = (from, to, answer) => {
     const said = text(answer.say);
     if (!said) throw new AiError('The AI gave an empty reply.');
-    const message = { from, to, text: said, why: text(answer.why) };
+    const needsAnswer = answer.needs_answer === true || said.includes('?');
+    const message = { from, to, text: said, why: text(answer.why), needsAnswer };
     messages.push(message);
     emit('message', message);
   };

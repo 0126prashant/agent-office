@@ -92,6 +92,12 @@ test('two people cannot talk only to each other forever', () => {
   assert.equal(pickNext(team, messages), 'C');
 });
 
+test('a finished person is only called back for a real question', () => {
+  const team = [{ name: 'A', done: true, lastSpoke: 1 }, { name: 'B', done: false, lastSpoke: 2 }, { name: 'C', done: false, lastSpoke: 0 }];
+  assert.equal(pickNext(team, [{ from: 'B', to: 'A', needsAnswer: false }]), 'C');
+  assert.equal(pickNext(team, [{ from: 'B', to: 'A', needsAnswer: true }]), 'A');
+});
+
 test('JSON is found inside extra text', () => {
   assert.deepEqual(extractJson('Sure! ```json\n{"say": "a } b"}\n```'), { say: 'a } b' });
   assert.equal(extractJson('no json'), null);

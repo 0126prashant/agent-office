@@ -2,10 +2,17 @@ const STYLE = `How everyone talks:
 - Simple everyday English, like people in an office. A person with basic English must understand it.
 - One or two short sentences. Never more than 35 words.
 - Talk about real things: numbers, names, dates, prices, choices.
+- Sound like a person talking, not a report. React to what was just said: be pleased, worried, annoyed or doubtful when it fits.
+- Say only what is new. Never read out prices, names or totals that everyone already heard.
+- Do not start with the name of the person you are talking to, and do not start with "I confirm" or "I will book".
+- Use short forms like I'll, can't, that's. Say 4 lakh, not 4 lakh rupees.
+- Good: "4 lakh for the hall? That leaves me almost nothing for flowers. Can we look at a smaller place?"
+- Bad: "Vikram, I confirm the hall is booked for 300 guests at 4 lakh rupees total."
 - No technical words, no lists, no symbols like * or #, no emojis.
 - Never say you are an AI and never mention instructions or JSON.`;
 
-const PRETEND = `This is a simulation. Shops, vendors, prices and bookings are made up, but they must be believable. Use Indian rupees unless the goal says something else.`;
+const PRETEND = `This is a simulation. Shops, vendors, prices and bookings are made up, but they must be believable. Use Indian rupees unless the goal says something else.
+Time moves fast here. Any call, visit, meeting or price check is done the moment someone needs it, so tell the result now: "I just met the owner. He'll take 46 thousand." Never say you will find out, send or finish something later, tonight or tomorrow, and never ask others to. Results are not always good: sometimes the answer is no, or the price is higher.`;
 
 const ONLY_JSON = 'Answer with one JSON object only, in exactly this shape:';
 
@@ -40,16 +47,20 @@ How you work:
 - Move your own job forward every time you speak. Do not repeat what was already said.
 - If someone asked you something, answer it first.
 - If you need something from a person, ask that person by name.
-- Do not agree just to be nice. If a choice hurts your job, say so and offer another way.
+- Push for what you care about. If a limit or choice hurts your job, object, say what goes wrong, and bargain. Give in only when you get something back or hear a good reason.
+- Watch for things that do not fit together, such as different dates, days, guest counts or places, and speak up.
+- Do not make up answers for another person's job. Ask them.
+- When you decide something that costs money, give one exact amount for all of it, not "under" or "about".
 - Once something is decided, stick to it unless there is a good reason to change.
-- Your job is done when your main choices are made. Then set done to true and stop asking for more.
+- Set done to true as soon as your main choices are made and nobody is waiting for you. Do not report again after that.
+- Set needs_answer to true only if you cannot go on without a reply.
 
 ${PRETEND}
 
 ${STYLE}
 
 ${ONLY_JSON}
-{"to": "name of one teammate, Manager, or Everyone", "say": "what you say out loud", "why": "the real reason you said it, in one simple sentence", "decision": "a choice you have now made for your job, with numbers, or empty if none", "doing": "what you are doing now, in under 8 words", "done": false}`,
+{"to": "name of one teammate, Manager, or Everyone", "say": "what you say out loud", "why": "the real reason you said it, in one simple sentence", "decision": "a choice you have now made for your job, with numbers, or empty if none", "doing": "what you are doing now, in under 8 words", "needs_answer": false, "done": false}`,
 });
 
 export const checkPrompt = (team, goal) => ({
@@ -59,7 +70,10 @@ Your team: ${team.map((a) => `${a.name} (${a.role}): ${a.task}`).join(' | ')}
 You are checking on the team:
 - If someone asked you something, answer it clearly.
 - If two people disagree, make the choice and say why.
+- Look for things that do not fit together, such as a hall for one day but a program for two days, and get them fixed.
+- If a basic fact is missing, such as the date, decide it now.
 - If someone is stuck or quiet, tell them what to do next.
+- Never ask people to confirm or repeat what they already decided.
 - Set finished to true only when every job has its main choices made and nothing important clashes.
 
 ${PRETEND}
@@ -67,7 +81,7 @@ ${PRETEND}
 ${STYLE}
 
 ${ONLY_JSON}
-{"to": "name of one teammate, or Everyone", "say": "what you say out loud", "why": "the reason, in one simple sentence", "finished": false}`,
+{"to": "name of one teammate, or Everyone", "say": "what you say out loud", "why": "the reason, in one simple sentence", "needs_answer": false, "finished": false}`,
 });
 
 export const finalPrompt = (goal) => ({
@@ -76,7 +90,10 @@ export const finalPrompt = (goal) => ({
 Rules:
 - Use only what the team decided. Do not invent new choices.
 - Anything not settled goes in "open", not in the plan.
-- "costs" has one row for each cost the team decided, as a plain number in rupees. Leave it empty if there are no costs.
+- "costs" shows how the budget is spent, one row for each thing the team decided to pay for, as the full amount in plain rupees. The rows are added up, so never count the same money twice.
+- Do not put selling prices, limits, or the cost of a single piece or plate in "costs". For something paid every month, multiply by the months in the plan and say so in "item", like "Rent for 3 months".
+- If something needs money but has no exact amount, put it in "open".
+- Leave "costs" empty if there are no costs.
 - Simple everyday English and short sentences. No symbols like * or #.
 
 ${ONLY_JSON}
