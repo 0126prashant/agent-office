@@ -27,6 +27,16 @@
       <label>Cost limit (₹)
         <input id="cost-limit" type="number" min="1" max="500" value="20" required>
       </label>
+      <label>Language
+        <select id="start-language">
+            <option value="english">English</option>
+            <option value="hinglish">Hinglish</option>
+            <option value="hindi">हिन्दी (Hindi)</option>
+        </select>
+      </label>
+      <label>How they talk
+        <select id="start-tone"></select>
+      </label>
       <label class="check"><input id="surprises" type="checkbox" checked> Add surprises</label>
       <button type="submit">Start work</button>
     </div>
@@ -57,6 +67,22 @@
         </label>
         <button id="skip" type="button" class="quiet">Skip to the plan</button>
         <p id="thinking" class="thinking"></p>
+      </div>
+      <div id="style">
+        <label>Language
+          <select id="language">
+            <option value="original">As recorded</option>
+            <option value="english">English</option>
+            <option value="hinglish">Hinglish</option>
+            <option value="hindi">हिन्दी (Hindi)</option>
+          </select>
+        </label>
+        <fieldset id="tones">
+          <legend>How they talk</legend>
+          <select id="tone-who" aria-label="Whose way of talking to change"></select>
+          <select id="tone" aria-label="Way of talking"></select>
+        </fieldset>
+        <p id="style-note" role="status"></p>
       </div>
       <form id="boss">
         <label for="boss-text">Speak to the team as the boss</label>

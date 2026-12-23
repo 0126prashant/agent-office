@@ -1,8 +1,13 @@
 import { createScene } from './scene.js';
+import { createWords } from './words.js';
 
 const $ = (id) => document.getElementById(id);
 const BOSS = 'Boss';
 const COLORS = ['#a8482b', '#2c6fae', '#7a4fa3', '#8a6410', '#b03a68', '#3f7a34', '#1f7580', '#6a5a4a', '#4d5bb5', '#944d8a'];
+const TONES = {
+  auto: 'The Manager decides', normal: 'Normal', angry: 'Angry', sarcastic: 'Sarcastic', funny: 'Funny',
+  polite: 'Polite', dramatic: 'Dramatic', strict: 'Strict',
+};
 const ENDINGS = {
   finished: 'The team finished its work.',
   cost: 'The team stopped talking because the cost limit was close. The plan uses what they had decided by then.',
@@ -15,6 +20,12 @@ let stream = null;
 let team = new Map();
 let picked = null;
 let player = null;
+/** How everyone talks now, and what the boss chose. Runs saved before this existed have neither. */
+let tones = { now: {}, chosen: { everyone: 'auto', own: {} } };
+/** The events of a replay, so what comes next can be translated early. */
+let replayed = [];
+let aiCost = null;
+let translating = 0;
 
 /** Builds an element. Text is always added as plain text, never as HTML. */
 function el(tag, props = {}, ...children) {
@@ -32,14 +43,48 @@ function face(name) {
 }
 
 const more = (title, ...children) => el('details', {}, el('summary', { textContent: title }), ...children);
-const bullets = (items) => el('ul', {}, ...items.map((item) => el('li', { textContent: item })));
+const words = createWords({
+  onChange() {
+    if (!$('bubble').hidden) placeBubble($('bubble').speaker);
+  },
+  onBusy(busy) {
+    if (busy) $('style-note').textContent = 'Translating...';
+    else if ($('style-note').textContent === 'Translating...') $('style-note').textContent = '';
+  },
+  onCost(inr) {
+    translating += inr;
+    drawCost();
+  },
+  onError(message) {
+    $('style-note').textContent = `Could not translate: ${message}. Choose the language again to retry.`;
+  },
+});
+const say = words.node;
+/** Each item is a text and the language it was written in. */
+const bullets = (items, languages) => el('ul', {}, ...items.map((item, i) =>
+  el('li', {}, say(item, Array.isArray(languages) ? languages[i] : languages))));
+
+function drawCost() {
+  const parts = [];
+  if (aiCost) parts.push(`${player.live ? 'Cost so far' : 'This run cost'}: ₹${aiCost.inr.toFixed(2)} (${aiCost.calls} AI calls)`);
+  if (translating) parts.push(`Translating: ₹${translating.toFixed(2)}`);
+  $('cost').textContent = parts.join(' · ');
+  $('cost').hidden = !parts.length;
+}
 const rupees = (amount) => `₹${Math.round(amount).toLocaleString('en-IN')}`;
+
+const choiceFor = (name) => tones.chosen.own[name] ?? tones.chosen.everyone;
+
+function toneTag(name) {
+  const tone = tones.now[name];
+  return tone && tone !== 'normal' ? ` · ${TONES[tone]}` : '';
+}
 
 function drawTeam() {
   $('team').replaceChildren(...[...team.values()].map((person) => {
     const button = el('button', { type: 'button', className: person.done ? 'done' : '', onclick: () => pick(person.name) },
       face(person.name),
-      el('span', {}, person.name, el('small', { textContent: person.done ? 'Finished' : person.role })));
+      el('span', {}, person.name, el('small', {}, ...(person.done ? ['Finished'] : [say(person.role, person.language)]), toneTag(person.name))));
     button.dataset.name = person.name;
     button.setAttribute('aria-expanded', String(picked === person.name));
     button.setAttribute('aria-controls', 'person');
@@ -52,17 +97,20 @@ function drawTeam() {
   $('person').hidden = !person;
   if (!person) return;
   $('person').replaceChildren(
-    el('p', {}, el('strong', { textContent: person.name }), ` (${person.role})`),
-    el('p', { textContent: `Job: ${person.task}` }),
+    el('p', {}, el('strong', { textContent: person.name }), ' (', say(person.role, person.language), ')'),
+    el('p', {}, 'Job: ', say(person.task, person.language)),
     ...(person.nature ? [el('p', { textContent: `Nature: ${person.nature}` })] : []),
-    el('p', { textContent: `Cares about: ${person.cares}` }),
-    ...(person.doing && !person.done ? [el('p', { textContent: `Now: ${person.doing}` })] : []),
-    ...(person.decisions.length ? [el('p', { textContent: 'Decided so far:' }), bullets(person.decisions)] : [el('p', { textContent: 'No decisions yet.' })]));
+    ...(tones.now[person.name] ? [el('p', { textContent: `Talks: ${TONES[tones.now[person.name]]}${choiceFor(person.name) === 'auto' ? '' : ' (your choice)'}` })] : []),
+    el('p', {}, 'Cares about: ', say(person.cares, person.language)),
+    ...(person.doing && !person.done ? [el('p', {}, 'Now: ', say(person.doing, person.doingLanguage))] : []),
+    ...(person.decisions.length ? [el('p', { textContent: 'Decided so far:' }), bullets(person.decisions, person.decisionLanguages)] : [el('p', { textContent: 'No decisions yet.' })]));
 }
 
 function pick(name) {
   if (!team.has(name)) return;
   picked = picked === name ? null : name;
+  $('tone-who').value = picked ?? 'Everyone';
+  drawTone();
   const hadFocus = document.activeElement?.closest('#team');
   drawTeam();
   if (hadFocus) $('team').querySelector(`[data-name="${CSS.escape(name)}"]`).focus();
@@ -75,11 +123,12 @@ function hideBubble() {
   scene.mark('speaking', null);
 }
 
-function showBubble(name, text) {
+function showBubble({ from: name, text, mood, language }) {
   const bubble = $('bubble');
   bubble.querySelector('strong').textContent = name === BOSS ? 'You' : name;
   bubble.speaker = name;
-  bubble.querySelector('span').textContent = text;
+  bubble.querySelector('span').replaceChildren(say(text, language));
+  bubble.classList.toggle('angry', mood === 'angry');
   bubble.hidden = false;
   scene.mark('speaking', name);
   placeBubble(name);
@@ -109,30 +158,31 @@ function addLine(line) {
   if (atBottom) chat.scrollTop = chat.scrollHeight;
 }
 
-const addNewsToChat = (title, text) => addLine(el('li', { className: 'news' },
-  el('p', {}, el('strong', { textContent: `Surprise: ${title}` })), el('p', { textContent: text })));
+const addNewsToChat = (title, text, language) => addLine(el('li', { className: 'news' },
+  el('p', {}, el('strong', {}, 'Surprise: ', say(title, language))), el('p', {}, say(text, language))));
 
-function addToChat({ from, to, text, why }) {
+function addToChat({ from, to, text, why, mood, language }) {
   const listener = { Everyone: 'everyone', Boss: 'you' }[to] ?? to;
   const speaker = from === BOSS ? 'You' : from;
-  addLine(el('li', {}, face(from), el('div', {},
+  addLine(el('li', { className: mood === 'angry' ? 'angry' : '' }, face(from), el('div', {},
     el('p', { className: 'who' }, el('strong', { textContent: speaker }), ` to ${listener}`),
-    el('p', { className: 'said', textContent: text }),
-    why ? more('Why?', el('p', { textContent: why })) : null)));
+    el('p', { className: 'said' }, say(text, language)),
+    why ? more('Why?', el('p', {}, say(why, language))) : null)));
 }
 
 function drawPlan(plan) {
   const total = plan.costs.reduce((sum, cost) => sum + cost.amount, 0);
-  const row = (kind, item, amount) => el('tr', {}, el(kind, { textContent: item }), el(kind, { textContent: amount }));
+  const { language } = plan;
+  const row = (kind, item, amount) => el('tr', {}, el(kind, {}, item), el(kind, { textContent: amount }));
   $('plan').replaceChildren(...[
-    el('h2', { textContent: plan.title }),
-    el('p', { textContent: plan.summary }),
-    ...plan.sections.flatMap((s) => [el('h3', { textContent: s.heading }), bullets(s.points)]),
+    el('h2', {}, say(plan.title, language)),
+    el('p', {}, say(plan.summary, language)),
+    ...plan.sections.flatMap((s) => [el('h3', {}, say(s.heading, language)), bullets(s.points, language)]),
     ...(plan.costs.length ? [el('h3', { textContent: 'Costs' }), el('table', {},
-      el('tbody', {}, ...plan.costs.map((c) => row('td', c.item, rupees(c.amount)))),
+      el('tbody', {}, ...plan.costs.map((c) => row('td', say(c.item, language), rupees(c.amount)))),
       el('tfoot', {}, row('th', 'Total', rupees(total))))] : []),
-    ...(plan.surprises?.length ? [el('h3', { textContent: 'Surprises and how the team dealt with them' }), bullets(plan.surprises.map((s) => `${s.what} ${s.fix}`))] : []),
-    ...(plan.open.length ? [el('h3', { textContent: 'Still to decide' }), bullets(plan.open)] : []),
+    ...(plan.surprises?.length ? [el('h3', { textContent: 'Surprises and how the team dealt with them' }), bullets(plan.surprises.map((s) => `${s.what} ${s.fix}`), language)] : []),
+    ...(plan.open.length ? [el('h3', { textContent: 'Still to decide' }), bullets(plan.open, language)] : []),
     el('p', { className: 'who', textContent: 'This is a simulation. Prices and bookings are made up.' }),
   ]);
   $('plan').hidden = false;
@@ -151,47 +201,61 @@ const show = {
     scene.mark('thinks', null);
     $('thinking').textContent = '';
     hideBubble();
+    if (!player.fast) await words.ready([message.text, message.why], message.language);
     await scene.meet(message.from, message.to);
     scene.mark('alarmed', null);
     scene.setMood(message.from, message.mood);
     addToChat(message);
     if (player.fast) return;
-    showBubble(message.from, message.text);
+    showBubble(message);
     await player.pause(readingTime(message.text));
   },
   async hired(data) {
     hideBubble();
-    team = new Map(data.team.map((p, i) => [p.name, { ...p, color: COLORS[i], decisions: [], done: false }]));
+    team = new Map(data.team.map((p, i) => [p.name, { ...p, language: data.language, color: COLORS[i], decisions: [], done: false }]));
+    if (data.now) tones = { now: data.now, chosen: data.chosen };
     drawTeam();
     drawListeners();
+    drawTone();
     await scene.enter([...team.values()], player.pause);
   },
-  async surprise({ title, text, affects }) {
+  tones({ by, who, tone, now, chosen }) {
+    tones = { now, chosen };
+    drawTeam();
+    drawTone();
+    const whom = who === 'Everyone' ? 'everyone' : who === 'Manager' ? 'the Manager' : who;
+    const line = tone === 'auto' ? `You let the Manager decide how ${who === 'Manager' ? 'to talk' : `${whom} talks`}.`
+      : `${by === BOSS ? 'You' : 'The Manager'} changed how ${whom} talks: ${TONES[tone].toLowerCase()}.`;
+    addLine(el('li', { className: 'change', textContent: line }));
+  },
+  async surprise({ title, text, affects, language }) {
     player.saw();
     scene.mark('thinks', null);
     $('thinking').textContent = '';
     hideBubble();
+    if (!player.fast) await words.ready([title, text], language);
     await scene.alarm(affects);
-    addNewsToChat(title, text);
+    addNewsToChat(title, text, language);
     if (player.fast) return;
-    $('news').querySelector('strong').textContent = title;
-    $('news').querySelector('span').textContent = text;
+    $('news').querySelector('strong').replaceChildren(say(title, language));
+    $('news').querySelector('span').replaceChildren(say(text, language));
     $('news').hidden = false;
     await player.pause(readingTime(`${title} ${text}`));
     $('news').hidden = true;
   },
-  agent({ name, doing, done, decisions }) {
-    Object.assign(team.get(name), { doing, done, decisions });
+  agent({ name, doing, done, decisions, decisionLanguages, language }) {
+    Object.assign(team.get(name), { doing, done, decisions, decisionLanguages, doingLanguage: language });
     scene.setDone(name, done);
     const focused = document.activeElement?.closest('#team button')?.dataset.name;
     drawTeam();
     if (focused) $('team').querySelector(`[data-name="${CSS.escape(focused)}"]`)?.focus();
   },
-  cost({ inr, calls }) {
-    $('cost').textContent = `Cost so far: ₹${inr.toFixed(2)} (${calls} AI calls)`;
-    $('cost').hidden = false;
+  cost(cost) {
+    aiCost = cost;
+    drawCost();
   },
   closing() {
+    $('tones').hidden = true;
     closeBossBox('The team has finished talking. The Manager is writing the plan.');
   },
   async plan(plan) {
@@ -322,11 +386,39 @@ async function send(action, body) {
   if (!response.ok) throw new Error((await response.json()).error);
 }
 
+/** Shows the way of talking for whoever is chosen in the list beside it. */
+function drawTone() {
+  $('tone').value = $('tone-who').value === 'Everyone' ? tones.chosen.everyone : choiceFor($('tone-who').value);
+}
+
+/** Everything a replay will say, with the language it was written in. */
+const upcomingWords = () => replayed.flatMap(({ type, data }) => {
+  const texts = {
+    hired: () => data.team.map((p) => p.role),
+    message: () => [data.text, data.why],
+    surprise: () => [data.title, data.text],
+    plan: () => [data.title, data.summary, ...data.sections.flatMap((s) => [s.heading, ...s.points]),
+      ...data.costs.map((c) => c.item), ...(data.surprises ?? []).map((s) => `${s.what} ${s.fix}`), ...data.open],
+  }[type]?.() ?? [];
+  return texts.filter(Boolean).map((text) => ({ text, from: data.language ?? 'english' }));
+});
+
+function chooseLanguage(value) {
+  $('language').value = value;
+  $('style-note').textContent = '';
+  words.setLanguage(value === 'original' ? null : value, upcomingWords());
+}
+
 function drawListeners() {
-  const chosen = $('boss-to').value;
-  $('boss-to').replaceChildren(...['Everyone', 'Manager', ...team.keys()].map((name) =>
-    el('option', { value: name, textContent: team.has(name) ? `${name} (${team.get(name).role})` : name })));
-  if (chosen) $('boss-to').value = chosen;
+  for (const list of [$('boss-to'), $('tone-who')]) {
+    const chosen = list.value;
+    list.replaceChildren(...['Everyone', 'Manager', ...team.keys()].map((name) => {
+      const role = list === $('boss-to') && team.has(name) ? [' (', say(team.get(name).role, team.get(name).language), ')'] : [];
+      return el('option', { value: name }, name, ...role);
+    }));
+    list.value = chosen || 'Everyone';
+    if (!list.value) list.value = 'Everyone';
+  }
 }
 
 function closeBossBox(note) {
@@ -352,6 +444,7 @@ function finish(message) {
   hideBubble();
   $('controls').hidden = true;
   $('boss').hidden = true;
+  $('tones').hidden = true;
   scene.mark('thinks', null);
   $('thinking').textContent = '';
   $('stop').hidden = true;
@@ -360,8 +453,13 @@ function finish(message) {
   $('ending').hidden = false;
 }
 
-function openOffice(goal, { live }) {
+function openOffice(goal, { live, language, events = [] }) {
   clearOffice({ live });
+  replayed = events;
+  $('language').querySelector('[value="original"]').hidden = live;
+  $('language').querySelector('[value="original"]').disabled = live;
+  $('tones').hidden = !live;
+  chooseLanguage(language);
   $('goal-shown').textContent = live ? goal : `Replay: ${goal}`;
   for (const id of ['start', 'saved']) $(id).hidden = true;
   for (const id of ['office', 'controls']) $(id).hidden = false;
@@ -386,6 +484,10 @@ function clearOffice({ live = false } = {}) {
   player = createPlayer({ live });
   team = new Map();
   picked = null;
+  replayed = [];
+  aiCost = null;
+  translating = 0;
+  tones = { now: {}, chosen: { everyone: 'auto', own: {} } };
   scene.reset();
   scene.setBoard('Hiring', 'the team');
   player.setSpeed(Number($('speed').value));
@@ -394,6 +496,7 @@ function clearOffice({ live = false } = {}) {
   $('boss-note').textContent = '';
   for (const field of $('boss').querySelectorAll('input, select, button')) field.disabled = false;
   drawListeners();
+  drawTone();
   hideBubble();
   $('chat').replaceChildren();
   $('team').replaceChildren(el('p', { textContent: 'The Manager is choosing people.' }));
@@ -407,14 +510,18 @@ $('start').addEventListener('submit', async (event) => {
   $('error').textContent = '';
   try {
     const goal = $('goal').value;
+    const language = $('start-language').value;
+    const tone = $('start-tone').value;
     const response = await fetch('/api/runs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ goal, maxAgents: $('max-agents').value, costLimit: $('cost-limit').value, surprises: $('surprises').checked }),
+      body: JSON.stringify({ goal, maxAgents: $('max-agents').value, costLimit: $('cost-limit').value, surprises: $('surprises').checked, language, tone }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
-    openOffice(goal, { live: true });
+    openOffice(goal, { live: true, language });
+    tones.chosen.everyone = tone;
+    drawTone();
     watch(data.id);
   } catch (err) {
     $('error').textContent = err instanceof TypeError ? 'The app is not running. Start it again and retry.' : err.message;
@@ -435,6 +542,27 @@ $('pause').addEventListener('click', () => {
 });
 
 $('speed').addEventListener('change', () => player.setSpeed(Number($('speed').value)));
+
+$('language').addEventListener('change', async () => {
+  const language = $('language').value;
+  chooseLanguage(language);
+  if (!player.live || !runId) return;
+  await send('settings', { language }).catch(() => {
+    $('style-note').textContent = 'The app did not answer, so the team will keep its old language.';
+  });
+});
+
+$('tone-who').addEventListener('change', drawTone);
+
+$('tone').addEventListener('change', async () => {
+  $('style-note').textContent = '';
+  try {
+    await send('settings', { who: $('tone-who').value, tone: $('tone').value });
+  } catch {
+    drawTone();
+    $('style-note').textContent = 'The app did not answer, so this was not changed.';
+  }
+});
 
 $('skip').addEventListener('click', () => {
   player.hold('typing', false);
@@ -487,7 +615,7 @@ async function replay(name) {
     return;
   }
   const { goal, events } = await response.json();
-  openOffice(goal, { live: false });
+  openOffice(goal, { live: false, language: 'original', events });
   for (const event of events) player.add(event);
 }
 
@@ -502,6 +630,10 @@ async function drawSaved() {
   }));
 }
 
+for (const list of [$('start-tone'), $('tone')]) {
+  list.append(...Object.entries(TONES).map(([value, textContent]) => el('option', { value, textContent })));
+}
+
 const status = await fetch('/api/status').then((r) => r.json());
 if (status.practice) {
   $('notice').textContent = 'Practice mode: these are ready-made wedding replies, not real AI. No money is spent, and the cost shown is only an example.';
@@ -511,7 +643,7 @@ if (status.practice) {
   $('notice').hidden = false;
 }
 if (status.running) {
-  openOffice(status.running.goal, { live: true });
+  openOffice(status.running.goal, { live: true, language: status.running.language });
   player.catchUp(status.running.lastEvent);
   watch(status.running.id);
 } else {

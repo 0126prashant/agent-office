@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import http from 'node:http';
+import { createAi } from './ai.js';
 import { loadConfig } from './config.js';
 import { runOffice } from './office.js';
+import { LANGUAGES, TONES } from './people.js';
+import { translateTexts } from './translate.js';
 
 const FIRST_PORT = Number(process.env.PORT || 4310);
 /** Moves up to the next free one when an older copy of the app is still running. */
@@ -11,6 +14,7 @@ const PAGES = {
   '/': ['index.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'],
   '/scene.js': ['scene.js', 'text/javascript'],
+  '/words.js': ['words.js', 'text/javascript'],
   '/layout.js': ['layout.js', 'text/javascript'],
   '/style.css': ['style.css', 'text/css'],
 };
@@ -29,10 +33,13 @@ const runs = new Map();
 const UNWATCHED_MS = 120_000;
 const SAVED_NAME = /^\d{4}-\d\d-\d\dT[\d-]+Z\.json$/;
 
-function startRun({ goal, maxAgents, costLimit, surprises, config }) {
+const validLanguage = (value) => (Object.hasOwn(LANGUAGES, value) ? value : null);
+const validTone = (value) => (value === 'auto' || Object.hasOwn(TONES, value) ? value : null);
+
+function startRun({ goal, maxAgents, costLimit, surprises, language, tone, config }) {
   const run = {
     id: randomUUID(), goal, events: [], listeners: new Set(), stop: new AbortController(), ended: false,
-    inbox: [], closing: false, lastTalk: -1, seen: -1, skip: false, check: () => {}, unwatched: null,
+    settings: { language, tone, toneChanges: [] }, inbox: [], closing: false, lastTalk: -1, seen: -1, skip: false, check: () => {}, unwatched: null,
   };
   runs.set(run.id, run);
   watchForLeaving(run);
@@ -49,11 +56,11 @@ function startRun({ goal, maxAgents, costLimit, surprises, config }) {
   const waitForViewer = () => new Promise((resolve, reject) => {
     run.check = () => {
       if (run.stop.signal.aborted) reject(run.stop.signal.reason);
-      else if (run.skip || run.inbox.length || run.seen >= run.lastTalk) resolve();
+      else if (run.skip || run.inbox.length || run.settings.toneChanges.length || run.seen >= run.lastTalk) resolve();
     };
     run.check();
   });
-  runOffice({ goal, maxAgents, costLimit, surprises, config, signal: run.stop.signal, emit, inbox: run.inbox, waitForViewer }).then(async () => {
+  runOffice({ goal, maxAgents, costLimit, surprises, config, signal: run.stop.signal, emit, inbox: run.inbox, settings: run.settings, waitForViewer }).then(async () => {
     if (practice) return;
     await mkdir(RUNS_DIR, { recursive: true });
     const name = `${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
@@ -102,11 +109,11 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-async function readBody(req) {
+async function readBody(req, limit = 20_000) {
   let body = '';
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 20_000) throw new Error('too large');
+    if (body.length > limit) throw new Error('too large');
   }
   return JSON.parse(body);
 }
@@ -138,7 +145,7 @@ async function handle(req, res) {
     const running = [...runs.values()].find((run) => !run.ended);
     return sendJson(res, 200, {
       ready: Boolean(config.apiKey), model: config.model, practice,
-      running: running ? { id: running.id, goal: running.goal, lastEvent: running.events.length - 1 } : null,
+      running: running ? { id: running.id, goal: running.goal, lastEvent: running.events.length - 1, language: running.settings.language } : null,
     });
   }
 
@@ -149,6 +156,30 @@ async function handle(req, res) {
     if (!content) return sendJson(res, 404, { error: 'That run was not found.' });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(content);
+  }
+
+  if (req.method === 'POST' && pathname === '/api/translate') {
+    let body;
+    try {
+      body = await readBody(req, 400_000);
+    } catch {
+      return sendJson(res, 400, { error: 'The request could not be read.' });
+    }
+    const language = validLanguage(body?.language);
+    const texts = body?.texts;
+    if (!language || !Array.isArray(texts) || texts.length > 600 || texts.some((t) => typeof t !== 'string' || t.length > 2000)) {
+      return sendJson(res, 400, { error: 'These texts cannot be translated.' });
+    }
+    const ai = createAi(loadConfig());
+    const left = new AbortController();
+    res.on('close', () => left.abort(new Error('the page was closed')));
+    try {
+      const translated = await translateTexts(ai, texts, language, left.signal);
+      return sendJson(res, 200, { texts: translated, inr: ai.usage.inr });
+    } catch (err) {
+      if (left.signal.aborted) return;
+      return sendJson(res, 502, { error: err.message, inr: ai.usage.inr });
+    }
   }
 
   if (req.method === 'POST' && pathname === '/api/runs') {
@@ -170,12 +201,14 @@ async function handle(req, res) {
       maxAgents: Math.round(clamp(body.maxAgents, 1, 10, 10)),
       costLimit: clamp(body.costLimit, 1, 500, 20),
       surprises: body.surprises !== false,
+      language: validLanguage(body.language) ?? 'english',
+      tone: validTone(body.tone) ?? 'auto',
       config,
     });
     return sendJson(res, 201, { id: run.id });
   }
 
-  const match = pathname.match(/^\/api\/runs\/([\w-]+)\/(events|stop|say|seen|skip)$/);
+  const match = pathname.match(/^\/api\/runs\/([\w-]+)\/(events|stop|say|seen|skip|settings)$/);
   const run = match && runs.get(match[1]);
   if (run && match[2] === 'stop' && req.method === 'POST') {
     stopRun(run, 'stopped by the boss');
@@ -186,7 +219,7 @@ async function handle(req, res) {
     run.check();
     return sendJson(res, 200, { ok: true });
   }
-  if (run && ['say', 'seen'].includes(match[2]) && req.method === 'POST') {
+  if (run && ['say', 'seen', 'settings'].includes(match[2]) && req.method === 'POST') {
     let body;
     try {
       body = await readBody(req);
@@ -195,6 +228,12 @@ async function handle(req, res) {
     }
     if (match[2] === 'seen') {
       if (Number.isInteger(body?.id)) run.seen = Math.max(run.seen, body.id);
+    } else if (match[2] === 'settings') {
+      const language = validLanguage(body?.language);
+      const tone = validTone(body?.tone);
+      if (!language && !tone) return sendJson(res, 400, { error: 'That setting is not known.' });
+      if (language) run.settings.language = language;
+      if (tone) run.settings.toneChanges.push({ who: String(body.who ?? ''), tone });
     } else {
       const said = typeof body?.text === 'string' ? body.text.trim().slice(0, 500) : '';
       if (!said) return sendJson(res, 400, { error: 'Write something first.' });

@@ -28,10 +28,17 @@ Talking stops when the work is done, when it runs out of turns (at most 70, fewe
 - New people walk in through the door and go to their desks. The Manager sits at the top.
 - To talk to someone, a person walks over to their desk. The words show in a speech bubble, and the full chat is at the side.
 - Click a person, or their name under the picture, to see their job and decisions. A green tick means they have finished, and a red mark means a surprise has hit their work.
-- Faces change with the mood: calm, happy, excited, worried or annoyed.
+- Faces change with the mood: calm, happy, excited, worried, annoyed or angry.
 - **Pause** stops the office and the AI, so no more money is spent. **Speed** changes how fast people walk and talk. **Skip to the plan** jumps to the result.
 - The AI stays at most one message ahead of what you are watching.
 - If you refresh the page, the run carries on where it was. If nobody watches for two minutes, the run stops by itself.
+
+## Language and way of talking
+
+- **Language:** English, Hinglish or Hindi. Choose it on the start page, or change it while the team works. The agents switch, and everything already said is translated too. An earlier run can also be watched in another language.
+- **How they talk:** normal, angry, sarcastic, funny, polite, dramatic or strict. The Manager gives each person a way of talking when hiring, and can change it later, for example to calm a fight. You can set it for everyone, the Manager or one person at any time. Your choice always wins until you set it back to "The Manager decides".
+- Angry people blame, snap and shout about the work, but the agents are told never to swear, threaten or insult someone's family, religion or looks.
+- Translating is a separate small AI cost. It is shown next to the cost at the top, and does not count towards the cost limit.
 
 ## Speaking as the boss
 
@@ -39,18 +46,20 @@ Write in the box under the office, to one person or to everyone. The team waits 
 
 ## Watching earlier runs
 
-Finished and stopped runs are listed on the start page. Watching one again costs nothing.
+Finished and stopped runs are listed on the start page. Watching one again costs nothing, unless you change its language.
 
 ## Files
 
 | File | What it does |
 |---|---|
 | `src/office.js` | Runs the team: hiring, whose turn it is, when to stop |
-| `src/people.js` | The list of natures, moods and kinds of surprises |
+| `src/people.js` | The list of natures, moods, languages, ways of talking and kinds of surprises |
 | `src/prompts.js` | What the Manager and agents are told, including how to talk |
 | `src/ai.js` | Talks to the AI service, retries, and adds up the cost |
+| `src/translate.js` | Translates what was already said |
 | `src/server.js` | Small local server. Only this computer can open it |
 | `public/app.js` | The page: plays the conversation at reading speed |
+| `public/words.js` | Keeps the words on the page in the chosen language |
 | `public/scene.js` | Draws the office and moves the people |
 | `public/layout.js` | Where desks stand and how to walk around them |
 | `test/` | Tests and the pretend AI. Run them with `npm test` |
@@ -63,3 +72,4 @@ Finished runs are saved in `runs/`. That folder and `.env` are never uploaded to
 - [x] Phase 2: 2D office with walking characters and speech bubbles
 - [x] Phase 3: stronger personalities and surprises, such as a vendor cancelling
 - [x] Phase 4: pause, speed, replay, and joining the talk as the boss
+- [x] English, Hinglish and Hindi, and ways of talking set by the Manager or the boss

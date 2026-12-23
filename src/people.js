@@ -12,7 +12,24 @@ export const NATURES = [
   { label: 'Dry joker', shows: 'You make small sarcastic jokes, even in a crisis, but you are kind and get things done.' },
 ];
 
-export const MOODS = ['calm', 'happy', 'excited', 'worried', 'annoyed'];
+export const MOODS = ['calm', 'happy', 'excited', 'worried', 'annoyed', 'angry'];
+
+/** How someone talks right now. The Manager sets it, and the boss can overrule that. */
+export const TONES = {
+  normal: '',
+  angry: 'You have lost your temper. Use short, sharp sentences. Complain, blame and snap at people, and shout a word or two in capital letters when the script has them. Your mood is annoyed or angry. You still do your job.',
+  sarcastic: 'You are sarcastic. Say the opposite of what you mean, make dry remarks and tease people about their choices.',
+  funny: 'You joke all the time. Use funny comparisons and light teasing, and make people laugh while you work.',
+  polite: 'You are very polite and warm. Say please and thank you, and be kind even when you refuse something.',
+  dramatic: 'You are dramatic, like someone in a TV serial. Every small problem is the end of the world and every small win is a miracle.',
+  strict: 'You are strict and firm. Give clear orders, accept no excuses and do not joke.',
+};
+
+export const LANGUAGES = {
+  english: 'Simple everyday English, like people in an office. A person with basic English must understand it.',
+  hinglish: 'Hinglish: everyday spoken Hindi mixed with common English words, written only in English letters, the way friends chat on WhatsApp in India. Never use Devanagari letters, and never write full English sentences. Say "aap" to the Boss. For example: "4 lakh sirf hall ke liye? Phir flowers ke liye kya bachega, yaar?"',
+  hindi: 'Everyday spoken Hindi, written in Devanagari letters. Use easy words that people really say, not bookish Hindi. Common English words are fine, written in Devanagari, like बजट or होटल. Say आप to the Boss. For example: "सिर्फ हॉल के लिए 4 लाख? फिर फूलों के लिए क्या बचेगा?"',
+};
 
 export const SURPRISE_KINDS = [
   'someone who was booked cancels at the last moment',

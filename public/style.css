@@ -44,6 +44,7 @@ textarea { width: 100%; resize: vertical; }
 .options input { width: 150px; font-size: 16px; color: var(--text); }
 .options .check { display: flex; align-items: center; gap: 8px; font-size: 16px; color: var(--text); min-height: 46px; }
 .options .check input { width: 20px; height: 20px; accent-color: var(--main); margin: 0; }
+.options select { min-width: 150px; font-size: 16px; padding: 10px 12px; height: 46px; }
 .options button { margin-left: auto; }
 
 main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: start; }
@@ -68,6 +69,13 @@ details p { margin: 4px 0 0; }
 #controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 12px 0; min-height: 42px; }
 #controls label { display: flex; align-items: center; gap: 8px; color: var(--soft); }
 select { padding: 6px 10px; color: var(--text); }
+#style { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin: 0 0 16px; }
+#style label, #tones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--soft); }
+#tones { border: 0; margin: 0; padding: 0; min-width: 0; }
+#tones legend { float: left; padding: 0; }
+#style select { max-width: 100%; }
+#style-note { margin: 0; color: var(--soft); font-size: 14px; }
+#style-note:empty { display: none; }
 #boss { margin: 0 0 20px; }
 #boss > label { font-weight: 600; }
 #boss .row { display: flex; gap: 8px; margin-top: 6px; }
@@ -175,6 +183,9 @@ select { padding: 6px 10px; color: var(--text); }
   background: #fff; color: #1b2624; box-shadow: 0 3px 14px rgb(0 0 0 / .28); font-size: 15px; line-height: 1.4;
   pointer-events: none;
 }
+#bubble.angry { box-shadow: 0 0 0 3px #d6402b, 0 3px 14px rgb(0 0 0 / .28); }
+#chat .angry .said { border-color: #d6402b; }
+#chat .change { display: block; color: var(--soft); font-size: 14px; }
 #bubble strong { display: none; }
 #bubble::after {
   content: ''; position: absolute; width: 14px; height: 14px; background: inherit; transform: rotate(45deg);
@@ -204,6 +215,7 @@ select { padding: 6px 10px; color: var(--text); }
   .options button { margin-left: 0; width: 100%; }
   /* The picture is too small to hold a bubble, so the words go under it. */
   #bubble { position: static; width: auto; max-width: none; margin-top: 8px; box-shadow: none; border: 1px solid var(--line); min-height: 110px; }
+  #bubble.angry { box-shadow: none; border-color: #d6402b; }
   #bubble::after { display: none; }
   /* Keep its space between messages, so the page does not jump. */
   #bubble[hidden] { display: block !important; visibility: hidden; }

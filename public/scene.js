@@ -21,6 +21,7 @@ const FACES = {
   excited: ['M-5 -49h10q-1 8 -5 8t-5 -8Z', 'M-8 -60q3 -2 6 0M2 -60q3 -2 6 0'],
   worried: ['M-4 -45q4 -4 8 0', 'M-9 -58l6 -3M9 -58l-6 -3'],
   annoyed: ['M-4 -46h8', 'M-9 -61l6 3M9 -61l-6 3'],
+  angry: ['M-6 -43q6 -8 12 0Z', 'M-10 -63l8 5M10 -63l-8 5'],
 };
 
 function svg(tag, attributes = {}, ...children) {
@@ -305,7 +306,7 @@ export function createScene(root, { onPick }) {
       if (!person) return;
       const [mouth, brows] = FACES[mood] ?? FACES.calm;
       person.mouth.setAttribute('d', mouth);
-      person.mouth.classList.toggle('open', mood === 'excited');
+      person.mouth.classList.toggle('open', mood === 'excited' || mood === 'angry');
       person.brows.setAttribute('d', brows);
     },
 

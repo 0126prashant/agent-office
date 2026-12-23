@@ -1,5 +1,5 @@
 import { AiError, createAi } from './ai.js';
-import { MOODS, NATURES, SURPRISE_KINDS, shuffle } from './people.js';
+import { MOODS, NATURES, SURPRISE_KINDS, TONES, shuffle } from './people.js';
 import { checkPrompt, describeState, finalPrompt, hirePrompt, surprisePrompt, turnPrompt } from './prompts.js';
 
 export const MANAGER = 'Manager';
@@ -32,8 +32,10 @@ export function readTeam(answer, maxAgents, random = Math.random) {
       role: text(raw.role, 40) || 'Helper',
       task,
       nature: natures[team.length],
+      tone: raw.tone in TONES ? raw.tone : 'normal',
       cares: text(raw.cares, 200) || 'doing the job well',
       decisions: [],
+      decisionLanguages: [],
       done: false,
       lastSpoke: -1,
     });
@@ -87,13 +89,19 @@ export function pickNext(team, messages) {
  *
  * `inbox` is a list the caller can add boss messages to ({ to, text }) while the
  * run is going. `waitForViewer` holds the next turn until the viewer has caught
- * up. After the `closing` event it is too late for the boss to speak.
+ * up. `settings` can be changed while the run is going: `language` is read before
+ * every AI call, and `toneChanges` is a list of { who, tone } the boss has asked
+ * for, where the tone `auto` leaves it to the Manager. After the `closing` event it is too late for the boss to speak.
  */
 export async function runOffice({
   goal, maxAgents = 10, costLimit = 20, surprises = true, config, signal, emit, aiOptions, random = Math.random,
-  inbox = [], waitForViewer = async () => {},
+  inbox = [], waitForViewer = async () => {}, settings = {},
 }) {
   const ai = createAi(config, { ...aiOptions, onCost: (cost) => emit('cost', cost) });
+  settings.language ??= 'english';
+  settings.toneChanges ??= [];
+  /** What the boss chose, for everyone and for single people. */
+  const chosen = { everyone: settings.tone ?? 'auto', own: {} };
   const messages = [];
   const kinds = shuffle(SURPRISE_KINDS, random);
   const news = [];
@@ -109,12 +117,42 @@ export async function runOffice({
     const found = [MANAGER, BOSS, ...team.map((a) => a.name)].find((n) => sameName(n, wanted));
     return found && found !== speaker ? found : EVERYONE;
   };
-  const say = (from, to, answer) => {
+  const toneOf = (name) => {
+    const own = chosen.own[name] ?? chosen.everyone;
+    return own === 'auto' ? team.find((a) => a.name === name)?.tone ?? 'normal' : own;
+  };
+  const tonesNow = () => Object.fromEntries([MANAGER, ...team.map((a) => a.name)].map((name) => [name, toneOf(name)]));
+  const reportTone = (by, who, tone) => emit('tones', { by, who, tone, now: tonesNow(), chosen: structuredClone(chosen) });
+
+  /** Uses the tones the boss has asked for. Says whether there were any. */
+  function applyToneChanges() {
+    const changes = settings.toneChanges.splice(0);
+    for (const { who, tone } of changes) {
+      const name = resolveName(who, BOSS);
+      if (name === EVERYONE) Object.assign(chosen, { everyone: tone, own: {} });
+      else chosen.own[name] = tone;
+      reportTone(BOSS, name, tone);
+    }
+    return changes.length > 0;
+  }
+
+  /** The Manager can change tones too, but never one the boss has chosen. */
+  function managerTones(wanted) {
+    for (const change of list(wanted)) {
+      const agent = team.find((a) => sameName(a.name, text(change?.name, 40)));
+      if (!agent || !(change.tone in TONES) || toneOf(agent.name) === change.tone) continue;
+      if ((chosen.own[agent.name] ?? chosen.everyone) !== 'auto') continue;
+      agent.tone = change.tone;
+      reportTone(MANAGER, agent.name, change.tone);
+    }
+  }
+
+  const say = (from, to, answer, language) => {
     const said = text(answer.say);
     if (!said) throw new AiError('The AI gave an empty reply.');
     const needsAnswer = answer.needs_answer === true || said.includes('?');
     const mood = MOODS.includes(answer.mood) ? answer.mood : 'calm';
-    const message = { from, to, text: said, why: text(answer.why), mood, needsAnswer };
+    const message = { from, to, text: said, why: text(answer.why), mood, needsAnswer, language };
     messages.push(message);
     emit('message', message);
   };
@@ -122,11 +160,16 @@ export async function runOffice({
   async function hire() {
     emit('thinking', { who: MANAGER, about: 'who to hire' });
     for (let attempt = 0; attempt < 2; attempt++) {
-      const answer = await ask('hire', hirePrompt(maxAgents), `The boss's goal: ${goal}`, { maxTokens: 6000 });
+      applyToneChanges();
+      const { language } = settings;
+      const answer = await ask('hire', hirePrompt(maxAgents, { language, tone: toneOf(MANAGER) }), `The boss's goal: ${goal}`, { maxTokens: 6000 });
       team = readTeam(answer, maxAgents, random);
       if (!team.length) continue;
-      say(MANAGER, BOSS, { say: answer.say || 'I have picked the team. Let us start.', why: answer.why });
-      emit('hired', { team: team.map(({ name, role, task, nature, cares }) => ({ name, role, task, nature: nature.label, cares })) });
+      say(MANAGER, BOSS, { say: answer.say || 'I have picked the team. Let us start.', why: answer.why }, language);
+      emit('hired', {
+        team: team.map(({ name, role, task, nature, cares }) => ({ name, role, task, nature: nature.label, cares })),
+        now: tonesNow(), chosen: structuredClone(chosen), language,
+      });
       return;
     }
     throw new AiError('The Manager could not put a team together. Try writing the goal with more detail.');
@@ -134,29 +177,37 @@ export async function runOffice({
 
   async function agentTurn(agent, turn) {
     emit('thinking', { who: agent.name });
+    const { language } = settings;
     const answer = await ask(
       'turn',
-      turnPrompt(agent, team, goal),
+      turnPrompt(agent, team, goal, { language, tone: toneOf(agent.name) }),
       `${state()}\n\nNow it is your turn, ${agent.name}. What do you say?`,
     );
-    say(agent.name, resolveName(answer.to, agent.name), answer);
+    say(agent.name, resolveName(answer.to, agent.name), answer, language);
     agent.lastSpoke = turn;
     if (mustReact === agent.name) mustReact = null;
     agent.done = answer.done === true;
     const decision = text(answer.decision, 300);
-    if (decision && !agent.decisions.some((d) => sameName(d, decision))) agent.decisions.push(decision);
+    if (decision && !agent.decisions.some((d) => sameName(d, decision))) {
+      agent.decisions.push(decision);
+      agent.decisionLanguages.push(language);
+    }
     agent.doing = text(answer.doing, 80);
+    agent.doingLanguage = language;
     showAgent(agent);
   }
 
-  const showAgent = ({ name, doing, done, decisions }) => emit('agent', { name, doing, done, decisions: [...decisions] });
+  const showAgent = ({ name, doing, doingLanguage, done, decisions, decisionLanguages }) => emit('agent', {
+    name, doing, done, decisions: [...decisions], decisionLanguages: [...decisionLanguages], language: doingLanguage,
+  });
 
   /** Something goes wrong with a thing the team has already decided. */
   async function surprise() {
     const kind = kinds[news.length % kinds.length];
+    const { language } = settings;
     const answer = await ask(
       'surprise',
-      surprisePrompt(goal, kind, news),
+      surprisePrompt(goal, kind, news, language),
       `${state()}\n\nWhat goes wrong now?`,
     );
     const title = text(answer.title, 80);
@@ -169,7 +220,8 @@ export async function runOffice({
     mustReact = agent.name;
     agent.done = false;
     agent.doing = 'Dealing with a surprise';
-    emit('surprise', { title, text: what, affects: agent.name });
+    agent.doingLanguage = 'english';
+    emit('surprise', { title, text: what, affects: agent.name, language });
     showAgent(agent);
   }
 
@@ -178,7 +230,7 @@ export async function runOffice({
     const heard = inbox.splice(0);
     for (const { to, text: said } of heard) {
       const listener = resolveName(to, BOSS);
-      const message = { from: BOSS, to: listener, text: text(said, 500), why: '', mood: 'calm', needsAnswer: true };
+      const message = { from: BOSS, to: listener, text: text(said, 500), why: '', mood: 'calm', needsAnswer: true, language: settings.language };
       messages.push(message);
       emit('message', message);
       bossSaid.push(`To ${listener}: ${message.text}`);
@@ -195,13 +247,16 @@ export async function runOffice({
 
   async function managerTurn(turnsLeft) {
     emit('thinking', { who: MANAGER, about: 'how the team is doing' });
+    const { language } = settings;
+    const teamNow = team.map((a) => ({ ...a, toneNow: toneOf(a.name) }));
     const hurry = turnsLeft <= team.length ? ' Time is almost over, so close the open points now.' : '';
     const answer = await ask(
       'check',
-      checkPrompt(team, goal),
+      checkPrompt(teamNow, goal, { language, tone: toneOf(MANAGER) }),
       `${state()}\n\nCheck on the team now.${hurry}`,
     );
-    say(MANAGER, resolveName(answer.to, MANAGER), answer);
+    say(MANAGER, resolveName(answer.to, MANAGER), answer, language);
+    managerTones(answer.tones);
     const answeredBoss = mustReact === MANAGER;
     mustReact = null;
     // What the boss just asked for still has to be done.
@@ -222,7 +277,7 @@ export async function runOffice({
     let finished = false;
 
     for (let turn = 0; ; turn++) {
-      await waitForViewer();
+      do await waitForViewer(); while (applyToneChanges());
       const heard = hearBoss();
       if (heard) {
         finished = false;
@@ -264,7 +319,7 @@ export async function runOffice({
         // Let someone else speak instead of getting stuck on the same person.
         const agent = team.find((a) => a.name === next);
         if (agent) agent.lastSpoke = turn;
-        messages.push({ from: MANAGER, to: EVERYONE, text: 'Let us keep going.', why: '' });
+        messages.push({ from: MANAGER, to: EVERYONE, text: 'Let us keep going.', why: '', language: 'english' });
         emit('message', messages.at(-1));
       }
     }
@@ -275,13 +330,14 @@ export async function runOffice({
     const reason = await discuss();
     emit('closing', {});
     emit('thinking', { who: MANAGER, about: 'the final plan' });
+    const { language } = settings;
     const answer = await ask(
       'final',
-      finalPrompt(goal),
+      finalPrompt(goal, language),
       `${state({ recent: 60 })}\n\nWrite the final plan.`,
       { maxTokens: 6000 },
     );
-    emit('plan', readPlan(answer));
+    emit('plan', { ...readPlan(answer), language });
     emit('end', { reason });
   } catch (err) {
     if (signal.aborted) return emit('end', { reason: 'stopped' });

@@ -58,6 +58,10 @@ export function startFakeAi({ delayMs = 0, override } = {}) {
       return res.end('{}');
     }
     let answer = special;
+    const language = system.includes('written only in English letters') ? 'Hinglish' : system.includes('written in Devanagari letters') ? 'Hindi' : null;
+    if (answer === undefined && kind === 'translate') {
+      answer = { texts: JSON.parse(user).texts.map((t) => `[${language ?? 'English'}] ${t.replace(/^\[\w+\] /, '')}`) };
+    }
     if (answer === undefined && kind === 'hire') {
       const max = Number(system.match(/between 1 and (\d+)/)[1]);
       answer = { say: 'I picked a small team for this wedding. Let us start with the guest count.', why: 'These are the jobs a wedding needs.', team: TEAM.slice(0, max) };
@@ -81,6 +85,7 @@ export function startFakeAi({ delayMs = 0, override } = {}) {
       answer = { to: 'Everyone', say: finished ? 'Great work. Everything is settled, I will write the plan.' : 'Good progress. Please close your open points.', why: 'I want us to finish on time.', finished };
     }
     if (answer === undefined) answer = PLAN;
+    if (language && answer.say) answer = { ...answer, say: `[${language}] ${answer.say}` };
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
       choices: [{ message: { content: typeof answer === 'string' ? answer : JSON.stringify(answer) } }],

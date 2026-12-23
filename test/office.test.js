@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { extractJson } from '../src/ai.js';
+import { createAi, extractJson } from '../src/ai.js';
 import { pickNext, readTeam, runOffice } from '../src/office.js';
+import { translateTexts } from '../src/translate.js';
 import { startFakeAi } from './fake-ai.js';
 
 async function run(t, { override, onEvent, ...options } = {}) {
@@ -108,6 +109,60 @@ test('the team waits for the viewer before every turn', async (t) => {
   let waiting = 0;
   const { of } = await run(t, { waitForViewer: async () => { waiting++; } });
   assert.ok(waiting >= of('message').length - 1);
+});
+
+test('the language can change in the middle of a run', async (t) => {
+  const settings = { language: 'hinglish' };
+  const { of, requests } = await run(t, {
+    settings, surprises: false,
+    onEvent: (type, data) => type === 'message' && data.from === 'Arjun' && (settings.language = 'hindi'),
+  });
+  const languages = of('message').map((m) => m.language);
+  assert.equal(languages[0], 'hinglish');
+  assert.equal(languages.at(-1), 'hindi');
+  assert.deepEqual([...new Set(languages)], ['hinglish', 'hindi']);
+  assert.equal(of('plan')[0].language, 'hindi');
+  assert.match(requests.at(-1).messages[0].content, /Devanagari letters/);
+});
+
+test('the boss can set tones, and the Manager cannot undo them', async (t) => {
+  const settings = {};
+  const { of, requests } = await run(t, {
+    settings, surprises: false,
+    onEvent: (type) => type === 'hired' && (settings.toneChanges.push({ who: 'Ravi', tone: 'angry' })),
+    override: ({ kind }) => (kind === 'check' ? {
+      to: 'Everyone', say: 'Be nice.', finished: true, tones: [{ name: 'Ravi', tone: 'polite' }, { name: 'Kavya', tone: 'funny' }, { name: 'Meena', tone: 'rude' }],
+    } : undefined),
+  });
+  assert.equal(of('tones')[0].now.Ravi, 'angry');
+  const last = of('tones').at(-1).now;
+  assert.deepEqual([last.Ravi, last.Kavya, last.Meena], ['angry', 'funny', 'normal']);
+  const ravi = requests.find((r) => r.messages[0].content.startsWith('You are Ravi'));
+  assert.match(ravi.messages[0].content, /lost your temper\. Use short/);
+});
+
+test('one tone for everyone includes the Manager, and auto hands it back', async (t) => {
+  const settings = { tone: 'sarcastic' };
+  const { of } = await run(t, {
+    settings, surprises: false,
+    onEvent: (type) => type === 'hired' && settings.toneChanges.push({ who: 'Everyone', tone: 'auto' }),
+  });
+  assert.ok(Object.values(of('hired')[0].now).every((tone) => tone === 'sarcastic'));
+  assert.ok(Object.values(of('tones')[0].now).every((tone) => tone === 'normal'));
+});
+
+test('translating keeps the order, and a wrong count is tried again in smaller parts', async (t) => {
+  let first = true;
+  const fake = await startFakeAi({ override: ({ kind }) => {
+    if (kind !== 'translate' || !first) return undefined;
+    first = false;
+    return { texts: ['only one'] };
+  } });
+  t.after(fake.close);
+  const ai = createAi({ apiKey: 'x', baseUrl: fake.url, model: 'm', priceIn: 1, priceOut: 1, usdToInr: 90 });
+  const texts = Array.from({ length: 45 }, (_, i) => `text ${i}`);
+  const done = await translateTexts(ai, texts, 'hinglish', new AbortController().signal);
+  assert.deepEqual(done, texts.map((text) => `[Hinglish] ${text}`));
 });
 
 test('everyone in a team has a different nature', () => {
