@@ -1,0 +1,102 @@
+# Agent Office in a namespace of its own. Deleting the namespace removes everything.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-office
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: { name: small, namespace: agent-office }
+spec:
+  hard: { pods: "2", limits.cpu: "1", limits.memory: 512Mi, requests.storage: 1Gi, services.loadbalancers: "0", services.nodeports: "0" }
+---
+# Nobody in the cluster can reach the app, and the app can reach only the internet, not the cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: boxed-in, namespace: agent-office }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to:
+        - ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 168.63.129.16/32] }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: data, namespace: agent-office }
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: managed-csi
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: private-link, namespace: agent-office }
+data:
+  serve.json: |
+    {"TCP": {"443": {"HTTPS": true}},
+     "Web": {"${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:4310"}}}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: agent-office, namespace: agent-office }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: agent-office } }
+  template:
+    metadata: { labels: { app: agent-office } }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: app
+          image: public.ecr.aws/docker/library/node:22-alpine
+          command: [sh, -c]
+          args:
+            - mkdir -p /data/runs /data/audio && tar -xzf /code/app.tgz -C /app && ln -sfn /data/runs /app/runs && ln -sfn /data/audio /app/audio && cd /app && exec node src/server.js
+          envFrom: [{ secretRef: { name: keys } }]
+          env:
+            - name: PRIVATE_HOST
+              valueFrom: { configMapKeyRef: { name: private-host, key: name, optional: true } }
+          resources: { requests: { cpu: 10m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          livenessProbe:
+            exec: { command: [wget, -qO, /dev/null, "http://127.0.0.1:4310/api/status"] }
+            initialDelaySeconds: 10
+            periodSeconds: 60
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: code, mountPath: /code }
+            - { name: app, mountPath: /app }
+            - { name: data, mountPath: /data }
+        - name: private-link
+          image: ghcr.io/tailscale/tailscale:stable
+          env:
+            - { name: TS_USERSPACE, value: "true" }
+            - { name: TS_KUBE_SECRET, value: "" }
+            - { name: TS_STATE_DIR, value: /data/tailscale }
+            - { name: TS_SOCKET, value: /tmp/tailscaled.sock }
+            - { name: TS_HOSTNAME, value: agent-office }
+            - { name: TS_SERVE_CONFIG, value: /serve/serve.json }
+            - { name: TS_AUTH_ONCE, value: "true" }
+          resources: { requests: { cpu: 10m, memory: 64Mi }, limits: { cpu: 250m, memory: 192Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: private-link, mountPath: /serve }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: code, configMap: { name: code } }
+        - { name: app, emptyDir: { sizeLimit: 20Mi } }
+        - { name: tmp, emptyDir: { sizeLimit: 20Mi } }
+        - { name: data, persistentVolumeClaim: { claimName: data } }
+        - { name: private-link, configMap: { name: private-link } }
