@@ -9,6 +9,8 @@ import { createSpeech } from './speech.js';
 import { translateTexts } from './translate.js';
 
 const FIRST_PORT = Number(process.env.PORT || 4310);
+/** The name of the private link, such as agent-office.my-net.ts.net, when the app runs on a server. */
+const PRIVATE_HOST = (process.env.PRIVATE_HOST ?? '').trim().toLowerCase();
 /** Moves up to the next free one when an older copy of the app is still running. */
 let port = FIRST_PORT;
 const PAGES = {
@@ -129,11 +131,11 @@ const clamp = (value, min, max, fallback) => {
 };
 
 async function handle(req, res) {
-  // Only this computer's own page may talk to the server. Other websites could
+  // Only the app's own page may talk to the server. Other websites could
   // otherwise start runs and spend money on the key.
-  const allowed = [`localhost:${port}`, `127.0.0.1:${port}`];
-  const origin = req.headers.origin;
-  if (!allowed.includes(req.headers.host) || (origin && !allowed.some((host) => origin === `http://${host}`))) {
+  const allowed = [`http://localhost:${port}`, `http://127.0.0.1:${port}`, ...(PRIVATE_HOST ? [`https://${PRIVATE_HOST}`] : [])];
+  const { host, origin } = req.headers;
+  if (!allowed.some((site) => site.endsWith(`//${host}`)) || (origin && !allowed.includes(origin))) {
     return sendJson(res, 403, { error: 'Not allowed.' });
   }
 
