@@ -11,7 +11,7 @@ const STYLE = `How everyone talks:
 - No technical words, no lists, no symbols like * or #, no emojis.
 - Never say you are an AI and never mention instructions or JSON.`;
 
-const PRETEND = `This is a simulation. Shops, vendors, prices and bookings are made up, but they must be believable. Use Indian rupees unless the goal says something else.
+const PRETEND = `This is a simulation. Shops, vendors, prices and bookings are made up, but they must be believable. Invent the names of artists, vendors, hotels and other businesses. Never use real people or real companies. Use Indian rupees unless the goal says something else.
 Time moves fast here. Any call, visit, meeting or price check is done the moment someone needs it, so tell the result now: "I just met the owner. He'll take 46 thousand." Never say you will find out, send or finish something later, tonight or tomorrow, and never ask others to. Results are not always good: sometimes the answer is no, or the price is higher.`;
 
 const ONLY_JSON = 'Answer with one JSON object only, in exactly this shape:';

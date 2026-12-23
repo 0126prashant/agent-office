@@ -8,6 +8,8 @@ const PORT = Number(process.env.PORT || 4310);
 const PAGES = {
   '/': ['index.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'],
+  '/scene.js': ['scene.js', 'text/javascript'],
+  '/layout.js': ['layout.js', 'text/javascript'],
   '/style.css': ['style.css', 'text/css'],
 };
 const RUNS_DIR = new URL('../runs/', import.meta.url);

@@ -11,6 +11,7 @@
   <header>
     <h1>Agent Office</h1>
     <p id="cost" aria-live="off" hidden></p>
+    <button id="skip" type="button" class="quiet" hidden>Skip to the plan</button>
     <button id="stop" type="button" class="quiet" hidden>Stop</button>
     <button id="again" type="button" class="quiet" hidden>New goal</button>
   </header>
@@ -33,17 +34,25 @@
   </form>
 
   <main id="office" hidden>
-    <section class="talk">
+    <div class="view">
       <p id="goal-shown" class="goal"></p>
-      <ol id="chat" aria-live="polite"></ol>
-      <p id="thinking" class="thinking" hidden></p>
-      <article id="plan" hidden></article>
+      <div id="room">
+        <svg id="scene" role="img" aria-label="The office. Everything said here is also in the chat."></svg>
+        <div id="bubble" aria-hidden="true" hidden><strong></strong><span></span></div>
+      </div>
+      <p id="thinking" class="thinking"></p>
       <p id="ending" class="ending" hidden></p>
+      <section aria-labelledby="team-title">
+        <h2 id="team-title">Team</h2>
+        <div id="team"></div>
+        <div id="person" hidden></div>
+      </section>
+      <article id="plan" tabindex="-1" hidden></article>
+    </div>
+    <section class="talk" aria-labelledby="chat-title">
+      <h2 id="chat-title">Chat</h2>
+      <ol id="chat" aria-live="polite" tabindex="0" aria-labelledby="chat-title"></ol>
     </section>
-    <aside>
-      <h2>Team</h2>
-      <ul id="team"><li class="waiting">The Manager is hiring.</li></ul>
-    </aside>
   </main>
   <script type="module" src="/app.js"></script>
 </body>

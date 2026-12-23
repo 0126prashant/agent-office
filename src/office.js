@@ -3,6 +3,7 @@ import { checkPrompt, describeState, finalPrompt, hirePrompt, turnPrompt } from 
 
 export const MANAGER = 'Manager';
 const EVERYONE = 'Everyone';
+const BOSS = 'Boss';
 const MAX_BACK_AND_FORTH = 4;
 /** Part of the cost limit kept aside so the final plan can still be written. */
 const TALK_SHARE = 0.85;
@@ -18,7 +19,7 @@ export function readTeam(answer, maxAgents) {
     const name = text(raw?.name, 30);
     const task = text(raw?.task);
     if (!name || !task) continue;
-    if ([MANAGER, EVERYONE, 'Boss', ...team.map((a) => a.name)].some((used) => sameName(used, name))) continue;
+    if ([MANAGER, EVERYONE, BOSS, ...team.map((a) => a.name)].some((used) => sameName(used, name))) continue;
     team.push({
       name,
       role: text(raw.role, 40) || 'Helper',
@@ -53,7 +54,7 @@ export function pickNext(team, messages) {
   const last = messages.at(-1);
   const quietFirst = [...team].sort((a, b) => a.done - b.done || a.lastSpoke - b.lastSpoke);
   const quietest = quietFirst.find((a) => a.name !== last.from) ?? quietFirst[0];
-  if (last.to === EVERYONE) return quietest.name;
+  if (last.to === EVERYONE || last.to === BOSS) return quietest.name;
   // Someone who has finished only speaks again if a reply is really needed.
   if (!last.needsAnswer && team.find((a) => a.name === last.to)?.done) return quietest.name;
 
@@ -100,7 +101,7 @@ export async function runOffice({ goal, maxAgents = 10, costLimit = 20, config, 
       const answer = await ask('hire', hirePrompt(maxAgents), `The boss's goal: ${goal}`, { maxTokens: 6000 });
       team = readTeam(answer, maxAgents);
       if (!team.length) continue;
-      say(MANAGER, EVERYONE, { say: answer.say || 'I have picked the team. Let us start.', why: answer.why });
+      say(MANAGER, BOSS, { say: answer.say || 'I have picked the team. Let us start.', why: answer.why });
       emit('hired', { team: team.map(({ name, role, task, personality, cares }) => ({ name, role, task, personality, cares })) });
       return;
     }
