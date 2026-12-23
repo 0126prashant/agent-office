@@ -189,6 +189,11 @@ select { padding: 6px 10px; color: var(--text); }
 }
 #bubble.angry { box-shadow: 0 0 0 3px #d6402b, 0 3px 14px rgb(0 0 0 / .28); }
 #chat .angry .said { border-color: #d6402b; }
+#team small.blamed, #team .done small.blamed { color: var(--warn); font-weight: 600; }
+#chat .accuses { color: var(--warn); font-weight: 600; }
+#plan .verdict { border-left: 6px solid var(--warn); background: var(--page); border-radius: 8px; padding: 12px 18px; margin: 20px 0; }
+#plan .verdict h3 { margin-top: 0; }
+#plan .verdict p { margin: 4px 0 0; }
 #chat .change { display: block; color: var(--soft); font-size: 14px; }
 #bubble strong { display: none; }
 #bubble::after {

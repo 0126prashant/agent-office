@@ -151,6 +151,45 @@ test('one tone for everyone includes the Manager, and auto hands it back', async
   assert.ok(Object.values(of('tones')[0].now).every((tone) => tone === 'normal'));
 });
 
+test('in blame mode people accuse each other, the accused answers, and there is a verdict', async (t) => {
+  const plain = await run(t, { surprises: false });
+  assert.ok(plain.of('message').every((m) => !m.blames));
+  assert.ok(plain.requests.every((r) => !/Blame mode is on/.test(r.messages[0].content)));
+
+  let first = true;
+  const { of, requests } = await run(t, {
+    surprises: false, settings: { blame: true },
+    override: ({ kind, system }) => {
+      if (kind === 'final') return { title: 'Plan', summary: 'Done.', verdict: { name: 'ravi', reason: 'He forgot the spoons.', punishment: 'Tea for all' } };
+      if (kind === 'check') return { to: 'Everyone', say: 'All good.', finished: true, blame_mode: 'off' };
+      if (kind !== 'turn' || !first || !system.startsWith('You are Meena')) return undefined;
+      first = false;
+      return { to: 'Everyone', say: 'Kavya made it late.', blames: 'Kavya' };
+    },
+  });
+  assert.deepEqual(of('blame'), [{ on: true }]);
+  const talk = of('message');
+  const at = talk.findIndex((m) => m.blames === 'Kavya');
+  assert.equal(talk[at].to, 'Kavya');
+  assert.equal(talk[at + 1].from, 'Kavya');
+  assert.ok(requests.some((r) => /Blame mode is on/.test(r.messages[0].content)));
+  assert.deepEqual(talk.slice(-2).map((m) => m.from), ['Kavya', 'Manager']);
+  assert.match(requests.at(-3).messages[0].content, /time to make up/);
+  assert.deepEqual(of('plan')[0].verdict, { name: 'Ravi', reason: 'He forgot the spoons.', punishment: 'Tea for all' });
+  assert.equal(of('end')[0].reason, 'finished');
+});
+
+test('blame mode can be turned on by asking the Manager', async (t) => {
+  const inbox = [];
+  const settings = {};
+  const { of } = await run(t, {
+    inbox, settings, surprises: false,
+    onEvent: (type) => type === 'hired' && inbox.push({ to: 'Manager', text: 'Let them blame each other' }),
+    override: ({ kind, user }) => (kind === 'check' && !settings.blame && /blame each other/.test(user) ? { to: 'Boss', say: 'Okay.', blame_mode: 'on' } : undefined),
+  });
+  assert.equal(of('blame')[0].on, true);
+});
+
 test('translating keeps the order, and a wrong count is tried again in smaller parts', async (t) => {
   let first = true;
   const fake = await startFakeAi({ override: ({ kind }) => {

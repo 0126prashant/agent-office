@@ -28,6 +28,8 @@ let replayed = [];
 let aiCost = null;
 let translating = 0;
 let canSpeak = false;
+/** How often each person has been blamed so far. */
+let blamed = {};
 let audioCost = { inr: 0, calls: 0 };
 /** The one line being played after a click on its Play button. */
 let single = null;
@@ -100,7 +102,8 @@ function drawTeam() {
   $('team').replaceChildren(...[...team.values()].map((person) => {
     const button = el('button', { type: 'button', className: person.done ? 'done' : '', onclick: () => pick(person.name) },
       face(person.name),
-      el('span', {}, person.name, el('small', {}, ...(person.done ? ['Finished'] : [say(person.role, person.language)]), toneTag(person.name))));
+      el('span', {}, person.name, el('small', {}, ...(person.done ? ['Finished'] : [say(person.role, person.language)]), toneTag(person.name)),
+      blamed[person.name] ? el('small', { className: 'blamed', textContent: `Blamed ${blamed[person.name]}×` }) : null));
     button.dataset.name = person.name;
     button.setAttribute('aria-expanded', String(picked === person.name));
     button.setAttribute('aria-controls', 'person');
@@ -224,11 +227,11 @@ function playButton(message) {
 }
 
 function addToChat(message) {
-  const { from, to, text, why, mood, language } = message;
+  const { from, to, text, why, mood, language, blames } = message;
   const listener = { Everyone: 'everyone', Boss: 'you' }[to] ?? to;
   const speaker = from === BOSS ? 'You' : from;
   addLine(el('li', { className: mood === 'angry' ? 'angry' : '' }, face(from), el('div', {},
-    el('p', { className: 'who' }, el('strong', { textContent: speaker }), ` to ${listener}`),
+    el('p', { className: 'who' }, el('strong', { textContent: speaker }), ` to ${listener}`, blames ? el('span', { className: 'accuses', textContent: ` · blames ${blames === 'Manager' ? 'the Manager' : blames}` }) : null),
     el('p', { className: 'said' }, say(text, language)),
     from === BOSS ? null : el('div', { className: 'extras' },
       why ? more('Why?', el('p', {}, say(why, language))) : null,
@@ -248,6 +251,10 @@ function drawPlan(plan) {
       el('tfoot', {}, row('th', 'Total', rupees(total))))] : []),
     ...(plan.surprises?.length ? [el('h3', { textContent: 'Surprises and how the team dealt with them' }), bullets(plan.surprises.map((s) => `${s.what} ${s.fix}`), language)] : []),
     ...(plan.open.length ? [el('h3', { textContent: 'Still to decide' }), bullets(plan.open, language)] : []),
+    ...(plan.verdict ? [el('section', { className: 'verdict' },
+      el('h3', { textContent: `Most to blame: ${plan.verdict.name === 'Manager' ? 'the Manager' : plan.verdict.name}` }),
+      el('p', {}, say(plan.verdict.reason, language)),
+      plan.verdict.punishment ? el('p', {}, 'Punishment: ', say(plan.verdict.punishment, language)) : null)] : []),
     el('p', { className: 'who', textContent: 'This is a simulation. Prices and bookings are made up.' }),
   ]);
   $('plan').hidden = false;
@@ -273,7 +280,12 @@ const show = {
     scene.mark('alarmed', null);
     scene.setMood(message.from, message.mood);
     addToChat(message);
+    if (message.blames) {
+      blamed[message.blames] = (blamed[message.blames] ?? 0) + 1;
+      if (team.size) drawTeam();
+    }
     if (player.fast) return;
+    if (message.blames) scene.mark('alarmed', message.blames);
     showBubble(message);
     const heard = url && await player.listen(url, () => $('voices').checked);
     await player.pause(heard ? 350 : readingTime(message.text));
@@ -296,6 +308,10 @@ const show = {
     const line = tone === 'auto' ? `You let the Manager decide how ${who === 'Manager' ? 'to talk' : `${whom} talks`}.`
       : `${by === BOSS ? 'You' : 'The Manager'} changed how ${whom} talks: ${TONES[tone].toLowerCase()}.`;
     addLine(el('li', { className: 'change', textContent: line }));
+  },
+  blame({ on }) {
+    $('blame').checked = on;
+    addLine(el('li', { className: 'change', textContent: on ? 'Blame mode is on.' : 'Blame mode is off.' }));
   },
   async surprise({ title, text, affects, language }) {
     player.saw();
@@ -325,6 +341,7 @@ const show = {
   },
   closing() {
     $('tones').hidden = true;
+    $('blame-label').hidden = true;
     closeBossBox('The team has finished talking. The Manager is writing the plan.');
   },
   async plan(plan) {
@@ -515,7 +532,8 @@ const upcomingWords = () => replayed.flatMap(({ type, data }) => {
     message: () => [data.text, data.why],
     surprise: () => [data.title, data.text],
     plan: () => [data.title, data.summary, ...data.sections.flatMap((s) => [s.heading, ...s.points]),
-      ...data.costs.map((c) => c.item), ...(data.surprises ?? []).map((s) => `${s.what} ${s.fix}`), ...data.open],
+      ...data.costs.map((c) => c.item), ...(data.surprises ?? []).map((s) => `${s.what} ${s.fix}`), ...data.open,
+      ...(data.verdict ? [data.verdict.reason, data.verdict.punishment] : [])],
   }[type]?.() ?? [];
   return texts.filter(Boolean).map((text) => ({ text, from: data.language ?? 'english' }));
 });
@@ -563,6 +581,7 @@ function finish(message) {
   $('boss').hidden = true;
   $('tones').hidden = true;
   $('voices-label').hidden = true;
+  $('blame-label').hidden = true;
   scene.mark('thinks', null);
   $('thinking').textContent = '';
   $('stop').hidden = true;
@@ -571,7 +590,7 @@ function finish(message) {
   $('ending').hidden = false;
 }
 
-function openOffice(goal, { live, language, events = [], payer = crypto.randomUUID() }) {
+function openOffice(goal, { live, language, blame = false, events = [], payer = crypto.randomUUID() }) {
   clearOffice({ live });
   sound.open(payer);
   $('voices-label').hidden = !canSpeak;
@@ -579,6 +598,8 @@ function openOffice(goal, { live, language, events = [], payer = crypto.randomUU
   $('language').querySelector('[value="original"]').hidden = live;
   $('language').querySelector('[value="original"]').disabled = live;
   $('tones').hidden = !live;
+  $('blame-label').hidden = !live;
+  $('blame').checked = blame;
   chooseLanguage(language);
   $('goal-shown').textContent = live ? goal : `Replay: ${goal}`;
   for (const id of ['start', 'saved']) $(id).hidden = true;
@@ -609,6 +630,7 @@ function clearOffice({ live = false } = {}) {
   aiCost = null;
   translating = 0;
   audioCost = { inr: 0, calls: 0 };
+  blamed = {};
   tones = { now: {}, chosen: { everyone: 'auto', own: {} } };
   scene.reset();
   scene.setBoard('Hiring', 'the team');
@@ -634,14 +656,15 @@ $('start').addEventListener('submit', async (event) => {
     const goal = $('goal').value;
     const language = $('start-language').value;
     const tone = $('start-tone').value;
+    const blame = $('start-blame').checked;
     const response = await fetch('/api/runs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ goal, maxAgents: $('max-agents').value, costLimit: $('cost-limit').value, surprises: $('surprises').checked, language, tone }),
+      body: JSON.stringify({ goal, maxAgents: $('max-agents').value, costLimit: $('cost-limit').value, surprises: $('surprises').checked, language, tone, blame }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
-    openOffice(goal, { live: true, language, payer: data.id });
+    openOffice(goal, { live: true, language, blame, payer: data.id });
     tones.chosen.everyone = tone;
     drawTone();
     watch(data.id);
@@ -683,6 +706,15 @@ for (const id of ['voices', 'start-voices']) {
     player?.prepare();
   });
 }
+$('blame').addEventListener('change', async () => {
+  $('style-note').textContent = '';
+  try {
+    await send('settings', { blame: $('blame').checked });
+  } catch {
+    $('blame').checked = !$('blame').checked;
+    $('style-note').textContent = 'The app did not answer, so this was not changed.';
+  }
+});
 $('audio-limit').addEventListener('change', () => localStorage.setItem('audio-limit', $('audio-limit').value));
 
 $('tone-who').addEventListener('change', drawTone);
@@ -781,7 +813,7 @@ if (status.practice) {
   $('notice').hidden = false;
 }
 if (status.running) {
-  openOffice(status.running.goal, { live: true, language: status.running.language, payer: status.running.id });
+  openOffice(status.running.goal, { live: true, language: status.running.language, blame: status.running.blame, payer: status.running.id });
   if (status.running.audio.inr) audioCost = status.running.audio;
   player.catchUp(status.running.lastEvent);
   watch(status.running.id);

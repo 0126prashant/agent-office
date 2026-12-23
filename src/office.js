@@ -13,6 +13,8 @@ const MAX_BACK_AND_FORTH = 4;
 const TURNS_TO_RECOVER = 5;
 /** Part of the cost limit kept aside so the final plan can still be written. */
 const TALK_SHARE = 0.85;
+/** Extra turns for each person when the team also fights about whose fault things are. */
+const TURNS_FOR_BLAME = 2;
 
 const text = (value, max = 600) =>
   typeof value === 'string' ? value.replace(/[*#`]/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '';
@@ -92,7 +94,8 @@ export function pickNext(team, messages) {
  * run is going. `waitForViewer` holds the next turn until the viewer has caught
  * up. `settings` can be changed while the run is going: `language` is read before
  * every AI call, and `toneChanges` is a list of { who, tone } the boss has asked
- * for, where the tone `auto` leaves it to the Manager. After the `closing` event it is too late for the boss to speak.
+ * for, where the tone `auto` leaves it to the Manager. With `blame` on, people
+ * fight about whose fault things are. After the `closing` event it is too late for the boss to speak.
  */
 export async function runOffice({
   goal, maxAgents = 10, costLimit = 20, surprises = true, config, signal, emit, aiOptions, random = Math.random,
@@ -108,6 +111,13 @@ export async function runOffice({
   const news = [];
   let team = [];
   const bossSaid = [];
+  /** How often each person has been blamed. */
+  const blamed = {};
+  /** True near the end of a fight, when it is time to make up. */
+  let cooling = false;
+  /** Who still has to speak in the make-up scene that closes a fight, or null before it. */
+  let makeUp = null;
+  const blameNow = () => (!settings.blame ? null : cooling ? 'cooling' : 'on');
   /** The name of the person who must speak next, because of news or the boss. */
   let mustReact = null;
 
@@ -148,12 +158,20 @@ export async function runOffice({
     }
   }
 
-  const say = (from, to, answer, language) => {
+  const say = (from, listener, answer, language) => {
+    let to = listener;
     const said = text(answer.say);
     if (!said) throw new AiError('The AI gave an empty reply.');
-    const needsAnswer = answer.needs_answer === true || said.includes('?');
+    const accused = blameNow() === 'on' ? resolveName(answer.blames, from) : EVERYONE;
+    const blames = accused === EVERYONE || accused === BOSS ? null : accused;
+    if (blames) {
+      blamed[blames] = (blamed[blames] ?? 0) + 1;
+      if (to === EVERYONE) to = blames;
+    }
+    // Whoever is blamed to their face gets to hit back.
+    const needsAnswer = answer.needs_answer === true || said.includes('?') || (blames !== null && blames === to);
     const mood = MOODS.includes(answer.mood) ? answer.mood : 'calm';
-    const message = { from, to, text: said, why: text(answer.why), mood, tone: toneOf(from), needsAnswer, language };
+    const message = { from, to, text: said, why: text(answer.why), mood, tone: toneOf(from), needsAnswer, language, ...(blames && { blames }) };
     messages.push(message);
     emit('message', message);
   };
@@ -163,7 +181,7 @@ export async function runOffice({
     for (let attempt = 0; attempt < 2; attempt++) {
       applyToneChanges();
       const { language } = settings;
-      const answer = await ask('hire', hirePrompt(maxAgents, { language, tone: toneOf(MANAGER) }), `The boss's goal: ${goal}`, { maxTokens: 6000 });
+      const answer = await ask('hire', hirePrompt(maxAgents, { language, tone: toneOf(MANAGER), blame: settings.blame }), `The boss's goal: ${goal}`, { maxTokens: 6000 });
       team = readTeam(answer, maxAgents, random);
       if (!team.length) continue;
       say(MANAGER, BOSS, { say: answer.say || 'I have picked the team. Let us start.', why: answer.why }, language);
@@ -181,7 +199,7 @@ export async function runOffice({
     const { language } = settings;
     const answer = await ask(
       'turn',
-      turnPrompt(agent, team, goal, { language, tone: toneOf(agent.name) }),
+      turnPrompt(agent, team, goal, { language, tone: toneOf(agent.name), blame: blameNow() }),
       `${state()}\n\nNow it is your turn, ${agent.name}. What do you say?`,
     );
     say(agent.name, resolveName(answer.to, agent.name), answer, language);
@@ -208,7 +226,7 @@ export async function runOffice({
     const { language } = settings;
     const answer = await ask(
       'surprise',
-      surprisePrompt(goal, kind, news, language),
+      surprisePrompt(goal, kind, news, language, settings.blame),
       `${state()}\n\nWhat goes wrong now?`,
     );
     const title = text(answer.title, 80);
@@ -253,12 +271,13 @@ export async function runOffice({
     const hurry = turnsLeft <= team.length ? ' Time is almost over, so close the open points now.' : '';
     const answer = await ask(
       'check',
-      checkPrompt(teamNow, goal, { language, tone: toneOf(MANAGER) }),
+      checkPrompt(teamNow, goal, { language, tone: toneOf(MANAGER), blame: blameNow() }),
       `${state()}\n\nCheck on the team now.${hurry}`,
     );
     say(MANAGER, resolveName(answer.to, MANAGER), answer, language);
     managerTones(answer.tones);
-    const answeredBoss = mustReact === MANAGER;
+    const answeredBoss = mustReact === MANAGER && makeUp === null;
+    if (answeredBoss && ['on', 'off'].includes(answer.blame_mode)) settings.blame = answer.blame_mode === 'on';
     mustReact = null;
     // What the boss just asked for still has to be done.
     return answer.finished === true && !answeredBoss;
@@ -276,12 +295,21 @@ export async function runOffice({
     let sinceCheck = 0;
     let failures = 0;
     let finished = false;
+    let blameWas = false;
 
     for (let turn = 0; ; turn++) {
       do await waitForViewer(); while (applyToneChanges());
       const heard = hearBoss();
+      if (Boolean(settings.blame) !== blameWas) {
+        blameWas = !blameWas;
+        if (blameWas) maxTurns += team.length * TURNS_FOR_BLAME;
+        emit('blame', { on: blameWas });
+      }
+      const surprisesOver = surprisesTried >= surpriseCount && turn - lastSurprise >= TURNS_TO_RECOVER + team.length;
+      cooling = makeUp !== null || turn >= maxTurns - team.length - 2 || (turn >= team.length * 3 && surprisesOver && decidedShare() === 1);
       if (heard) {
         finished = false;
+        makeUp = null;
         maxTurns += heard * TURNS_FOR_BOSS;
       }
       if (finished) return 'finished';
@@ -305,11 +333,20 @@ export async function runOffice({
       const answering = last.needsAnswer && next === last.to;
       const allDone = team.every((a) => a.done) && !answering;
       try {
+        mustReact ??= makeUp?.shift() ?? null;
+        const lastWord = makeUp?.length === 0 && mustReact === MANAGER;
         if (mustReact === MANAGER || (!mustReact && (allDone || next === MANAGER || sinceCheck >= checkEvery))) {
           const saysFinished = await managerTurn(maxTurns - turn);
           sinceCheck = 0;
           // The Manager cannot close before everyone has had a say.
-          finished = saysFinished && team.every((a) => a.lastSpoke >= 0);
+          finished = lastWord || (saysFinished && team.every((a) => a.lastSpoke >= 0));
+          if (finished && blameNow() === 'on' && Object.keys(blamed).length) {
+            // A fight ends with the two who got the most of it making up.
+            const hurt = team.filter((a) => blamed[a.name]).sort((a, b) => blamed[b.name] - blamed[a.name]).slice(0, 2);
+            makeUp = [...hurt.map((a) => a.name), MANAGER];
+            maxTurns += makeUp.length;
+            finished = false;
+          }
         } else {
           await agentTurn(team.find((a) => a.name === (mustReact ?? next)), turn);
           sinceCheck++;
@@ -334,11 +371,14 @@ export async function runOffice({
     const { language } = settings;
     const answer = await ask(
       'final',
-      finalPrompt(goal, language),
-      `${state({ recent: 60 })}\n\nWrite the final plan.`,
+      finalPrompt(goal, language, Object.keys(blamed).length > 0),
+      `${state({ recent: 60 })}\n\n${Object.keys(blamed).length ? `How often each person was blamed: ${Object.entries(blamed).map(([name, times]) => `${name} ${times}`).join(', ')}.\n\n` : ''}Write the final plan.`,
       { maxTokens: 6000 },
     );
-    emit('plan', { ...readPlan(answer), language });
+    const guilty = resolveName(answer.verdict?.name, BOSS);
+    const verdict = Object.keys(blamed).length && guilty !== EVERYONE && text(answer.verdict.reason)
+      ? { name: guilty, reason: text(answer.verdict.reason), punishment: text(answer.verdict.punishment, 200) } : null;
+    emit('plan', { ...readPlan(answer), ...(verdict && { verdict }), language });
     emit('end', { reason });
   } catch (err) {
     if (signal.aborted) return emit('end', { reason: 'stopped' });

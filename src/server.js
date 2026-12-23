@@ -41,10 +41,10 @@ const SAVED_NAME = /^\d{4}-\d\d-\d\dT[\d-]+Z\.json$/;
 const validLanguage = (value) => (Object.hasOwn(LANGUAGES, value) ? value : null);
 const validTone = (value) => (value === 'auto' || Object.hasOwn(TONES, value) ? value : null);
 
-function startRun({ goal, maxAgents, costLimit, surprises, language, tone, config }) {
+function startRun({ goal, maxAgents, costLimit, surprises, language, tone, blame, config }) {
   const run = {
     id: randomUUID(), goal, events: [], listeners: new Set(), stop: new AbortController(), ended: false,
-    settings: { language, tone, toneChanges: [] }, inbox: [], closing: false, lastTalk: -1, seen: -1, skip: false, check: () => {}, unwatched: null,
+    settings: { language, tone, blame, toneChanges: [] }, inbox: [], closing: false, lastTalk: -1, seen: -1, skip: false, check: () => {}, unwatched: null,
   };
   runs.set(run.id, run);
   watchForLeaving(run);
@@ -150,7 +150,7 @@ async function handle(req, res) {
     const running = [...runs.values()].find((run) => !run.ended);
     return sendJson(res, 200, {
       ready: Boolean(config.apiKey), model: config.model, practice, voices: !practice && Boolean(config.sarvamKey),
-      running: running ? { id: running.id, goal: running.goal, lastEvent: running.events.length - 1, language: running.settings.language, audio: speech.spent(running.id) } : null,
+      running: running ? { id: running.id, goal: running.goal, lastEvent: running.events.length - 1, language: running.settings.language, blame: Boolean(running.settings.blame), audio: speech.spent(running.id) } : null,
     });
   }
 
@@ -248,6 +248,7 @@ async function handle(req, res) {
       surprises: body.surprises !== false,
       language: validLanguage(body.language) ?? 'english',
       tone: validTone(body.tone) ?? 'auto',
+      blame: body.blame === true,
       config,
     });
     return sendJson(res, 201, { id: run.id });
@@ -276,8 +277,10 @@ async function handle(req, res) {
     } else if (match[2] === 'settings') {
       const language = validLanguage(body?.language);
       const tone = validTone(body?.tone);
-      if (!language && !tone) return sendJson(res, 400, { error: 'That setting is not known.' });
+      const blame = typeof body?.blame === 'boolean' ? body.blame : null;
+      if (!language && !tone && blame === null) return sendJson(res, 400, { error: 'That setting is not known.' });
       if (language) run.settings.language = language;
+      if (blame !== null) run.settings.blame = blame;
       if (tone) run.settings.toneChanges.push({ who: String(body.who ?? ''), tone });
     } else {
       const said = typeof body?.text === 'string' ? body.text.trim().slice(0, 500) : '';

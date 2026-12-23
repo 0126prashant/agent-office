@@ -40,6 +40,15 @@ Talking stops when the work is done, when it runs out of turns (at most 70, fewe
 - Angry people blame, snap and shout about the work, but the agents are told never to swear, threaten or insult someone's family, religion or looks.
 - Translating is a separate small AI cost. It is shown next to the cost at the top, and does not count towards the cost limit.
 
+## Blame mode
+
+Tick **Blame mode** on the start page or while the team works, or tell the Manager to let them fight. People then accuse each other by name, make excuses, hit back and dig up old mistakes, while the work still moves on. Whoever is accused gets to answer.
+
+- The chat shows who blames whom, and the team list counts how often each person was blamed. A red mark jumps up over the accused.
+- At the end the two who got the most of it make up, and the plan has the Manager's verdict: who was most to blame, and a silly punishment.
+- The same rules as for angry people apply: it is about the work, with no swearing, threats or insults about someone's family, religion or looks.
+- A fight takes more messages, so it costs a little more.
+
 ## Voices
 
 Tick **Speak out loud** on the start page, or **Voices** while the team works. Everyone gets their own voice, for a man or a woman. The bubble stays until the person has finished speaking, and Pause, Speed and Skip work on the voices too. With voices off, **Play** under a message speaks only that one.
@@ -87,3 +96,4 @@ Finished runs are saved in `runs/` and sounds in `audio/`. Those folders and `.e
 - [x] Phase 4: pause, speed, replay, and joining the talk as the boss
 - [x] English, Hinglish and Hindi, and ways of talking set by the Manager or the boss
 - [x] Voices from Sarvam, with their own cost and limit
+- [x] Blame mode, with a verdict at the end

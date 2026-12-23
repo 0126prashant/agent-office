@@ -38,6 +38,7 @@
         <select id="start-tone"></select>
       </label>
       <label class="check"><input id="surprises" type="checkbox" checked> Add surprises</label>
+      <label class="check"><input id="start-blame" type="checkbox"> Blame mode</label>
       <label class="check"><input id="start-voices" type="checkbox"> Speak out loud</label>
       <label id="audio-limit-label" hidden>Audio limit (₹)
         <input id="audio-limit" type="number" min="1" max="500" value="10" required>
@@ -87,6 +88,7 @@
           <select id="tone-who" aria-label="Whose way of talking to change"></select>
           <select id="tone" aria-label="Way of talking"></select>
         </fieldset>
+        <label id="blame-label"><input id="blame" type="checkbox"> Blame mode</label>
         <label id="voices-label"><input id="voices" type="checkbox"> Voices</label>
         <p id="style-note" role="status"></p>
       </div>
