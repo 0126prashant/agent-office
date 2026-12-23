@@ -48,7 +48,7 @@ Tick **Speak out loud** on the start page, or **Voices** while the team works. E
 - Cost: about ₹2.36 for 1,000 letters with GST, so roughly ₹0.35 for a message. That includes a small AI call that first turns the line into one to act out, which is counted as audio.
 - The audio cost is shown separately and has its own limit. When it is reached, the voices stop and the team carries on.
 - Sounds are saved in `audio/`, so the same line is only paid for once.
-- Sarvam has no setting for feelings, so each line is acted: it gets short bursts, stops and small words such as "Arre!", which are heard but not shown. The numbers must stay the same. Speed and loudness follow the feeling, and many speakers switch to a second, stronger style when angry, excited or dramatic.
+- Sarvam has no setting for feelings, so each line is acted: it gets short bursts, stops and small words such as "Arre!", which are heard but not shown. Sarcasm is spoken in two parts, fake sweet praise and then a dry taunt. The numbers must stay the same. Speed and loudness follow the feeling, and many speakers switch to a second, stronger style when angry, excited or dramatic.
 
 ## Speaking as the boss
 

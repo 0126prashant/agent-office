@@ -56,6 +56,16 @@ test('a line is acted out, with the voice and delivery for its feeling', async (
   assert.ok(calls[0].pace > 1.1 && calls[0].loudness > 1.4);
 });
 
+test('sarcasm is spoken in two parts, sweet and then dry', async (t) => {
+  const { speech, calls, dir } = await setUp(t, { act: () => ({ text: 'वाआआह! | 5 लाख, है ना?', feeling: 'sarcastic' }) });
+  const file = await speech.speak({ ...line, text: 'Wah, 5 lakh', tone: 'sarcastic' }, { payer: 'run', limit: 500 });
+  const [sweet, dry] = calls.sort((a, b) => b.loudness - a.loudness);
+  assert.deepEqual([sweet.text, dry.text], ['वाआआह!', '5 लाख, है ना?']);
+  assert.deepEqual([sweet.speaker, dry.speaker], [VOICES.hindi.male[0][1], VOICES.hindi.male[0][0]]);
+  assert.equal(await readFile(new URL(file, dir), 'utf8'), 'soundsound');
+  assert.equal(speech.spent('run').calls, 2);
+});
+
 test('a line acted with a wrong number is spoken as it was written', async (t) => {
   const { speech, calls } = await setUp(t, { act: () => ({ text: 'अरे! 6 लाख?!', feeling: 'happy' }) });
   await speech.speak({ ...line, text: '5 lakh', mood: 'annoyed' }, { payer: 'run', limit: 500 });

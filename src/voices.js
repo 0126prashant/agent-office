@@ -43,10 +43,18 @@ export const FEELINGS = {
   annoyed: { pace: 1.1, loudness: 1.35, temperature: 0.9 },
   worried: { pace: 1.05, loudness: 0.95, temperature: 0.9 },
   sad: { pace: 0.86, loudness: 0.85, temperature: 0.9 },
-  sarcastic: { pace: 0.9, loudness: 1.05, temperature: 0.95 },
   dramatic: { strong: true, pace: 0.94, loudness: 1.35, temperature: 0.95 },
   strict: { pace: 0.96, loudness: 1.35, temperature: 0.7 },
 };
+
+/**
+ * Sarcasm needs a contrast, so it is spoken in two parts: praise that is far too
+ * sweet, and then the dry truth.
+ */
+export const SARCASM = [
+  { strong: true, pace: 0.88, loudness: 1.4, temperature: 0.95 },
+  { pace: 0.94, loudness: 1.1, temperature: 0.7 },
+];
 
 export function voiceFor({ language, gender, slot }, { strong = false } = {}) {
   const voices = VOICES[language];
