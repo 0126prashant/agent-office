@@ -137,6 +137,12 @@ http
       else res.end();
     });
   })
+  .on('error', (err) => {
+    if (err.code !== 'EADDRINUSE') throw err;
+    console.error(`Agent Office could not start: port ${PORT} is already in use, most likely by an older copy of this app.`);
+    console.error(`Stop the older copy with Ctrl + C in its terminal, or run: kill $(lsof -tiTCP:${PORT} -sTCP:LISTEN)`);
+    process.exit(1);
+  })
   .listen(PORT, '127.0.0.1', () => {
     console.log(`Agent Office is open at http://localhost:${PORT}${practice ? ' (practice mode)' : ''}`);
   });
