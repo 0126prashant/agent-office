@@ -2,6 +2,8 @@
 export const ROOM = { width: 1000, height: 570 };
 export const DOOR = { x: 72, y: 118 };
 export const DESK = { halfWidth: 52, top: 12, bottom: 50 };
+/** Where the boss stands after coming in. There is no desk here. */
+export const BOSS_SPOT = { x: 800, y: 214, row: -1 };
 const MANAGER_SEAT = { x: 500, y: 172 };
 const COLUMN_GAP = 180;
 const BESIDE = 80;

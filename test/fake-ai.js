@@ -62,6 +62,10 @@ export function startFakeAi({ delayMs = 0, override } = {}) {
       const max = Number(system.match(/between 1 and (\d+)/)[1]);
       answer = { say: 'I picked a small team for this wedding. Let us start with the guest count.', why: 'These are the jobs a wedding needs.', team: TEAM.slice(0, max) };
     }
+    const bossLine = user.split('\n').findLast((line) => / to \w+: /.test(line) && !line.startsWith('-'));
+    if (answer === undefined && ['turn', 'check'].includes(kind) && bossLine?.startsWith('Boss to ')) {
+      answer = { to: 'Boss', say: 'Got it, boss. I will take care of that right away.', why: 'The boss decides.', decision: kind === 'turn' ? 'Do what the boss asked' : '', mood: 'happy', done: true, finished: true };
+    }
     if (answer === undefined && kind === 'turn') {
       const name = system.match(/^You are (\w+)/)[1];
       const before = (user.match(new RegExp(`^${name} to `, 'gm')) ?? []).length;

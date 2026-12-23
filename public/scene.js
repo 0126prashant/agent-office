@@ -1,6 +1,7 @@
-import { DOOR, ROOM, besideDesk, findPath, makeLayout } from './layout.js';
+import { BOSS_SPOT, DOOR, ROOM, besideDesk, findPath, makeLayout } from './layout.js';
 
 const MANAGER = 'Manager';
+const BOSS = 'Boss';
 const WALK_SPEED = 330;
 const PERSON_SCALE = 1.22;
 const SKIN = ['#e8b48c', '#c98d62', '#a86f48', '#d9a077', '#8a5a3b'];
@@ -82,10 +83,10 @@ function drawPerson(name, index, color) {
     svg('circle', { cx: -5, cy: -54, r: 1.9 }), svg('circle', { cx: 5, cy: -54, r: 1.9 }),
     mouth, brows);
   const label = svg('text', { y: 18, class: 'label' });
-  label.textContent = name;
+  label.textContent = name === BOSS ? 'You' : name;
   const mark = svg('text', { y: -84 });
   mark.textContent = '!';
-  const isManager = name === MANAGER;
+  const inSuit = name === MANAGER || name === BOSS;
   const node = svg('g', { class: 'person' },
     svg('ellipse', { class: 'ring', rx: 27, ry: 10 }),
     svg('ellipse', { class: 'shadow', rx: 17, ry: 5 }),
@@ -93,7 +94,7 @@ function drawPerson(name, index, color) {
       svg('rect', { class: 'leg left', x: -10, y: -17, width: 8, height: 17, rx: 3 }),
       svg('rect', { class: 'leg right', x: 2, y: -17, width: 8, height: 17, rx: 3 }),
       svg('path', { d: 'M-15 -13V-30Q-15 -41 -5 -41H5Q15 -41 15 -30V-13Z', fill: color }),
-      ...(isManager ? [svg('path', { d: 'M-6 -41L0 -28L6 -41Z', fill: '#fff' }), svg('path', { d: 'M-2 -37h4l1 14l-3 4l-3 -4Z', fill: '#c0432f' })] : []),
+      ...(inSuit ? [svg('path', { d: 'M-6 -41L0 -28L6 -41Z', fill: '#fff' }), svg('path', { d: 'M-2 -37h4l1 14l-3 4l-3 -4Z', fill: name === BOSS ? '#e0a92e' : '#c0432f' })] : []),
       svg('rect', { x: -19, y: -37, width: 7, height: 21, rx: 3.5, fill: color, class: 'arm left' }),
       svg('rect', { x: 12, y: -37, width: 7, height: 21, rx: 3.5, fill: color, class: 'arm right' }),
       svg('circle', { cy: -55, r: 14, fill: skin }),
@@ -105,7 +106,7 @@ function drawPerson(name, index, color) {
     svg('g', { class: 'alert' }, svg('circle', { cy: -91, r: 13 }), mark),
     label);
   const title = svg('title');
-  title.textContent = name;
+  title.textContent = name === BOSS ? 'You, the boss' : name;
   node.append(title);
   return { node, eyes, mouth, brows };
 }
@@ -119,6 +120,8 @@ export function createScene(root, { onPick }) {
   let instant = false;
   let frame = 0;
   let lastTime = 0;
+  let speed = 1;
+  let held = false;
 
   root.setAttribute('viewBox', `0 0 ${ROOM.width} ${ROOM.height}`);
   root.append(drawRoom(), stage);
@@ -134,7 +137,7 @@ export function createScene(root, { onPick }) {
     person.node.setAttribute('transform', `translate(${person.x.toFixed(1)} ${person.y.toFixed(1)}) scale(${PERSON_SCALE})`);
     person.node.depth = person.y;
     // Seated people have their name on the desk already.
-    person.node.classList.toggle('seated', person.x === person.seat.x && person.y === person.seat.y);
+    person.node.classList.toggle('seated', Boolean(person.desk) && person.x === person.seat.x && person.y === person.seat.y);
   }
 
   function look(person, dx, up = false) {
@@ -159,7 +162,7 @@ export function createScene(root, { onPick }) {
     lastTime = time;
     let moving = false;
     for (const person of people.values()) {
-      let distance = WALK_SPEED * seconds;
+      let distance = WALK_SPEED * speed * seconds;
       while (person.path.length && distance > 0) {
         const next = person.path[0];
         const dx = next.x - person.x;
@@ -186,11 +189,28 @@ export function createScene(root, { onPick }) {
     frame = moving ? requestAnimationFrame(step) : 0;
   }
 
+  /** Starts or restarts movement, at the present speed. */
+  function keepWalking() {
+    for (const person of people.values()) {
+      clearTimeout(person.late);
+      if (held || !person.path.length) continue;
+      const points = [person, ...person.path];
+      const length = points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0);
+      // Browsers can pause drawing when the window is covered. Never wait on that.
+      person.late = setTimeout(() => {
+        arrive(person);
+        sortByDepth();
+      }, (length / (WALK_SPEED * speed)) * 1000 + 600);
+    }
+    if (!held && !frame) {
+      lastTime = performance.now();
+      frame = requestAnimationFrame(step);
+    }
+  }
+
   function walk(person, to) {
     if (person.x === to.x && person.y === to.y) return Promise.resolve();
-    const start = { x: person.x, y: person.y, row: person.row };
-    person.path = findPath(layout, start, to);
-    const length = [start, ...person.path].reduce((sum, p, i, all) => (i ? sum + Math.hypot(p.x - all[i - 1].x, p.y - all[i - 1].y) : 0), 0);
+    person.path = findPath(layout, { x: person.x, y: person.y, row: person.row }, to);
     person.row = to.row;
     // A hidden tab does not animate, so people would never arrive.
     if (instant || calm.matches || document.hidden) {
@@ -199,25 +219,20 @@ export function createScene(root, { onPick }) {
       return Promise.resolve();
     }
     person.node.classList.add('walking');
-    // Browsers can pause drawing when the window is covered. Never wait on that.
-    person.late = setTimeout(() => {
-      arrive(person);
-      sortByDepth();
-    }, (length / WALK_SPEED) * 1000 + 600);
-    if (!frame) {
-      lastTime = performance.now();
-      frame = requestAnimationFrame(step);
-    }
+    keepWalking();
     return new Promise((resolve) => { person.arrived = resolve; });
   }
 
   function add(name, index, color, seat, start) {
-    const desk = drawDesk(name, seat, color);
+    const desk = name === BOSS ? null : drawDesk(name, seat, color);
     const person = { name, ...drawPerson(name, index, color), desk, seat, x: start.x, y: start.y, row: start.row, path: [], arrived: null };
-    desk.depth = seat.y + 30;
-    for (const node of [person.node, desk]) node.addEventListener('click', () => onPick(name));
     people.set(name, person);
-    stage.append(person.node, desk);
+    stage.append(person.node);
+    if (desk) {
+      desk.depth = seat.y + 30;
+      stage.append(desk);
+      for (const node of [person.node, desk]) node.addEventListener('click', () => onPick(name));
+    }
     place(person);
     return person;
   }
@@ -226,7 +241,7 @@ export function createScene(root, { onPick }) {
     for (const person of people.values()) if (person.path.length) arrive(person);
     sortByDepth();
   };
-  document.addEventListener('visibilitychange', () => document.hidden && finishWalks());
+  document.addEventListener('visibilitychange', () => document.hidden && !held && finishWalks());
 
   return {
     reset() {
@@ -234,6 +249,8 @@ export function createScene(root, { onPick }) {
       for (const person of people.values()) clearTimeout(person.late);
       frame = 0;
       instant = false;
+      held = false;
+      root.classList.remove('held');
       stage.replaceChildren();
       people = new Map();
       layout = makeLayout(1);
@@ -254,6 +271,7 @@ export function createScene(root, { onPick }) {
 
     /** Brings the speaker to the listener. People no longer needed go back to their desks. */
     async meet(from, to) {
+      if (from === BOSS && !people.has(BOSS)) add(BOSS, 7, '#3a2f5c', BOSS_SPOT, { ...DOOR, row: 0 });
       const speaker = people.get(from);
       const listener = people.get(to);
       if (!speaker) return;
@@ -278,7 +296,7 @@ export function createScene(root, { onPick }) {
 
     mark(kind, name) {
       for (const person of people.values()) {
-        for (const node of [person.node, person.desk]) node.classList.toggle(kind, person.name === name);
+        for (const node of [person.node, person.desk]) node?.classList.toggle(kind, person.name === name);
       }
     },
 
@@ -313,10 +331,25 @@ export function createScene(root, { onPick }) {
       return { x: person.x / ROOM.width, top: (person.y - 80 * PERSON_SCALE) / ROOM.height, middle: (person.y - 52 * PERSON_SCALE) / ROOM.height };
     },
 
-    /** Skips all walking from now on. */
-    hurry() {
-      instant = true;
-      finishWalks();
+    /** Skips all walking while it is on. */
+    hurry(on) {
+      instant = on;
+      if (on) finishWalks();
+    },
+
+    setSpeed(value) {
+      speed = value;
+      keepWalking();
+    },
+
+    hold(on) {
+      held = on;
+      root.classList.toggle('held', on);
+      if (on) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      keepWalking();
     },
   };
 }

@@ -29,7 +29,17 @@ Talking stops when the work is done, when it runs out of turns (at most 70, fewe
 - To talk to someone, a person walks over to their desk. The words show in a speech bubble, and the full chat is at the side.
 - Click a person, or their name under the picture, to see their job and decisions. A green tick means they have finished, and a red mark means a surprise has hit their work.
 - Faces change with the mood: calm, happy, excited, worried or annoyed.
-- Each bubble stays long enough to read, so the office can run a little behind the AI. **Skip to the plan** appears once the AI is done.
+- **Pause** stops the office and the AI, so no more money is spent. **Speed** changes how fast people walk and talk. **Skip to the plan** jumps to the result.
+- The AI stays at most one message ahead of what you are watching.
+- If you refresh the page, the run carries on where it was. If nobody watches for two minutes, the run stops by itself.
+
+## Speaking as the boss
+
+Write in the box under the office, to one person or to everyone. The team waits while you write. You walk into the room, and the person you spoke to answers first. When you speak to everyone, the Manager answers. What you say counts above earlier decisions. Once the Manager starts writing the plan, it is too late to add anything.
+
+## Watching earlier runs
+
+Finished and stopped runs are listed on the start page. Watching one again costs nothing.
 
 ## Files
 
@@ -52,4 +62,4 @@ Finished runs are saved in `runs/`. That folder and `.env` are never uploaded to
 - [x] Phase 1: agent brain with a plain chat view
 - [x] Phase 2: 2D office with walking characters and speech bubbles
 - [x] Phase 3: stronger personalities and surprises, such as a vendor cancelling
-- [ ] Phase 4: pause, speed, replay, and joining the talk as the boss
+- [x] Phase 4: pause, speed, replay, and joining the talk as the boss

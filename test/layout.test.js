@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DESK, DOOR, ROOM, besideDesk, findPath, makeLayout } from '../public/layout.js';
+import { BOSS_SPOT, DESK, DOOR, ROOM, besideDesk, findPath, makeLayout } from '../public/layout.js';
 
 const crosses = (a, b, seat) =>
   Math.max(a.x, b.x) > seat.x - DESK.halfWidth && Math.min(a.x, b.x) < seat.x + DESK.halfWidth &&
@@ -20,9 +20,10 @@ test('nobody walks through a desk or out of the room, for any team size', () => 
       }
       assert.deepEqual([last.x, last.y], [to.x, to.y]);
     };
-    for (const seat of layout.seats) check({ ...DOOR, row: 0 }, seat);
-    for (const from of everyone) {
-      for (const to of everyone) {
+    for (const seat of [...layout.seats, BOSS_SPOT]) check({ ...DOOR, row: 0 }, seat);
+    const placesToStand = [...everyone, BOSS_SPOT];
+    for (const from of placesToStand) {
+      for (const to of placesToStand) {
         if (from === to) continue;
         const spot = besideDesk(to, from.x);
         check(from, spot);

@@ -76,6 +76,40 @@ test('a finished person given new work gets to answer before the Manager speaks 
   assert.equal(messages[i + 1].from, 'Ravi');
 });
 
+test('the boss gets an answer from the person spoken to, and from the Manager when speaking to everyone', async (t) => {
+  for (const [to, answeredBy] of [['Kavya', 'Kavya'], ['Everyone', 'Manager'], ['Nobody', 'Manager']]) {
+    const inbox = [];
+    const { of } = await run(t, {
+      inbox,
+      onEvent: (type, data) => type === 'message' && data.from === 'Arjun' && !inbox.sent && (inbox.sent = inbox.push({ to, text: 'Use only yellow flowers.' })),
+    });
+    const messages = of('message');
+    const i = messages.findIndex((m) => m.from === 'Boss');
+    assert.equal(messages[i + 1].from, answeredBy);
+    assert.equal(messages[i + 1].to, 'Boss');
+    assert.equal(of('end')[0].reason, 'finished');
+  }
+});
+
+test('the boss can still speak after the Manager says the work is finished', async (t) => {
+  const inbox = [];
+  const { events, of } = await run(t, {
+    inbox,
+    onEvent: (type, data) => type === 'message' && data.text.startsWith('Great work') && !inbox.sent && (inbox.sent = inbox.push({ to: 'Ravi', text: 'Add ice cream.' })),
+  });
+  const messages = of('message');
+  const i = messages.findIndex((m) => m.from === 'Boss');
+  assert.equal(messages[i + 1].from, 'Ravi');
+  assert.equal(events.filter((e) => e.type === 'closing').length, 1);
+  assert.equal(of('plan').length, 1);
+});
+
+test('the team waits for the viewer before every turn', async (t) => {
+  let waiting = 0;
+  const { of } = await run(t, { waitForViewer: async () => { waiting++; } });
+  assert.ok(waiting >= of('message').length - 1);
+});
+
 test('everyone in a team has a different nature', () => {
   const team = readTeam({ team: Array.from({ length: 10 }, (_, i) => ({ name: `P${i}`, task: 'y' })) }, 10);
   assert.equal(new Set(team.map((a) => a.nature.label)).size, 10);

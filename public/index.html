@@ -11,7 +11,6 @@
   <header>
     <h1>Agent Office</h1>
     <p id="cost" aria-live="off" hidden></p>
-    <button id="skip" type="button" class="quiet" hidden>Skip to the plan</button>
     <button id="stop" type="button" class="quiet" hidden>Stop</button>
     <button id="again" type="button" class="quiet" hidden>New goal</button>
   </header>
@@ -33,6 +32,10 @@
     </div>
     <p id="error" class="error" role="alert"></p>
   </form>
+  <section id="saved" aria-labelledby="saved-title" hidden>
+    <h2 id="saved-title">Watch an earlier run again</h2>
+    <ul></ul>
+  </section>
 
   <main id="office" hidden>
     <div class="view">
@@ -42,7 +45,28 @@
         <div id="news" aria-hidden="true" hidden><strong></strong><span></span></div>
         <div id="bubble" aria-hidden="true" hidden><strong></strong><span></span></div>
       </div>
-      <p id="thinking" class="thinking"></p>
+      <div id="controls">
+        <button id="pause" type="button" class="quiet">Pause</button>
+        <label>Speed
+          <select id="speed">
+            <option value="0.5">Slow</option>
+            <option value="1" selected>Normal</option>
+            <option value="2">Fast</option>
+            <option value="4">Very fast</option>
+          </select>
+        </label>
+        <button id="skip" type="button" class="quiet">Skip to the plan</button>
+        <p id="thinking" class="thinking"></p>
+      </div>
+      <form id="boss">
+        <label for="boss-text">Speak to the team as the boss</label>
+        <div class="row">
+          <select id="boss-to" aria-label="Who to speak to"></select>
+          <input id="boss-text" maxlength="500" autocomplete="off" placeholder="Keep the food only vegetarian">
+          <button type="submit">Send</button>
+        </div>
+        <p id="boss-note" role="status"></p>
+      </form>
       <p id="ending" class="ending" hidden></p>
       <section aria-labelledby="team-title">
         <h2 id="team-title">Team</h2>

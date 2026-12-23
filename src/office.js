@@ -6,6 +6,8 @@ export const MANAGER = 'Manager';
 const EVERYONE = 'Everyone';
 const BOSS = 'Boss';
 const NEWS = 'News';
+/** Extra turns the team gets each time the boss says something. */
+const TURNS_FOR_BOSS = 5;
 const MAX_BACK_AND_FORTH = 4;
 /** Turns the team gets to deal with one surprise before the next can come. */
 const TURNS_TO_RECOVER = 5;
@@ -82,22 +84,29 @@ export function pickNext(team, messages) {
 /**
  * Runs one goal from start to finish and reports everything through `emit`.
  * It always finishes with exactly one `end` event.
+ *
+ * `inbox` is a list the caller can add boss messages to ({ to, text }) while the
+ * run is going. `waitForViewer` holds the next turn until the viewer has caught
+ * up. After the `closing` event it is too late for the boss to speak.
  */
 export async function runOffice({
   goal, maxAgents = 10, costLimit = 20, surprises = true, config, signal, emit, aiOptions, random = Math.random,
+  inbox = [], waitForViewer = async () => {},
 }) {
   const ai = createAi(config, { ...aiOptions, onCost: (cost) => emit('cost', cost) });
   const messages = [];
   const kinds = shuffle(SURPRISE_KINDS, random);
   const news = [];
   let team = [];
-  /** The person who still has to react to the latest news. */
+  const bossSaid = [];
+  /** The name of the person who must speak next, because of news or the boss. */
   let mustReact = null;
 
   const ask = (kind, prompt, user, options) => ai.ask({ kind, ...prompt, user, signal, ...options });
+  const state = (options) => describeState(team, messages, { bossSaid, ...options });
   const resolveName = (name, speaker) => {
     const wanted = text(name, 40);
-    const found = [MANAGER, ...team.map((a) => a.name)].find((n) => sameName(n, wanted));
+    const found = [MANAGER, BOSS, ...team.map((a) => a.name)].find((n) => sameName(n, wanted));
     return found && found !== speaker ? found : EVERYONE;
   };
   const say = (from, to, answer) => {
@@ -128,11 +137,11 @@ export async function runOffice({
     const answer = await ask(
       'turn',
       turnPrompt(agent, team, goal),
-      `${describeState(team, messages)}\n\nNow it is your turn, ${agent.name}. What do you say?`,
+      `${state()}\n\nNow it is your turn, ${agent.name}. What do you say?`,
     );
     say(agent.name, resolveName(answer.to, agent.name), answer);
     agent.lastSpoke = turn;
-    if (mustReact === agent) mustReact = null;
+    if (mustReact === agent.name) mustReact = null;
     agent.done = answer.done === true;
     const decision = text(answer.decision, 300);
     if (decision && !agent.decisions.some((d) => sameName(d, decision))) agent.decisions.push(decision);
@@ -148,7 +157,7 @@ export async function runOffice({
     const answer = await ask(
       'surprise',
       surprisePrompt(goal, kind, news),
-      `${describeState(team, messages)}\n\nWhat goes wrong now?`,
+      `${state()}\n\nWhat goes wrong now?`,
     );
     const title = text(answer.title, 80);
     const what = text(answer.text, 500);
@@ -157,11 +166,31 @@ export async function runOffice({
     const agent = decided.find((a) => sameName(a.name, text(answer.affects, 40))) ?? decided[0];
     news.push(`${title}: ${what}`);
     messages.push({ from: NEWS, to: agent.name, text: what, needsAnswer: true });
-    mustReact = agent;
+    mustReact = agent.name;
     agent.done = false;
     agent.doing = 'Dealing with a surprise';
     emit('surprise', { title, text: what, affects: agent.name });
     showAgent(agent);
+  }
+
+  /** Passes on what the boss has said. Returns how many messages there were. */
+  function hearBoss() {
+    const heard = inbox.splice(0);
+    for (const { to, text: said } of heard) {
+      const listener = resolveName(to, BOSS);
+      const message = { from: BOSS, to: listener, text: text(said, 500), why: '', mood: 'calm', needsAnswer: true };
+      messages.push(message);
+      emit('message', message);
+      bossSaid.push(`To ${listener}: ${message.text}`);
+      // The Manager answers when the boss speaks to everyone.
+      mustReact = listener === EVERYONE ? MANAGER : listener;
+      const agent = team.find((a) => a.name === listener);
+      if (agent) {
+        agent.done = false;
+        showAgent(agent);
+      }
+    }
+    return heard.length;
   }
 
   async function managerTurn(turnsLeft) {
@@ -170,10 +199,13 @@ export async function runOffice({
     const answer = await ask(
       'check',
       checkPrompt(team, goal),
-      `${describeState(team, messages)}\n\nCheck on the team now.${hurry}`,
+      `${state()}\n\nCheck on the team now.${hurry}`,
     );
     say(MANAGER, resolveName(answer.to, MANAGER), answer);
-    return answer.finished === true;
+    const answeredBoss = mustReact === MANAGER;
+    mustReact = null;
+    // What the boss just asked for still has to be done.
+    return answer.finished === true && !answeredBoss;
   }
 
   async function discuss() {
@@ -181,18 +213,27 @@ export async function runOffice({
     // The first comes when half the team has made choices, the second when nearly all have.
     const decidedShare = () => team.filter((a) => a.decisions.length).length / team.length;
     const surpriseDue = [0.5, 0.9];
-    const maxTurns = Math.min(60, 10 + team.length * 5) + surpriseCount * TURNS_TO_RECOVER;
+    let maxTurns = Math.min(60, 10 + team.length * 5) + surpriseCount * TURNS_TO_RECOVER;
     let surprisesTried = 0;
     let lastSurprise = -TURNS_TO_RECOVER;
     const checkEvery = Math.max(4, team.length + 1);
     let sinceCheck = 0;
     let failures = 0;
+    let finished = false;
 
-    for (let turn = 0; turn < maxTurns; turn++) {
+    for (let turn = 0; ; turn++) {
+      await waitForViewer();
+      const heard = hearBoss();
+      if (heard) {
+        finished = false;
+        maxTurns += heard * TURNS_FOR_BOSS;
+      }
+      if (finished) return 'finished';
+      if (turn >= maxTurns) return 'turns';
       if (ai.usage.inr >= costLimit * TALK_SHARE) return 'cost';
       const waited = turn - lastSurprise >= TURNS_TO_RECOVER;
       const timeToRecover = maxTurns - turn >= TURNS_TO_RECOVER;
-      if (surprisesTried < surpriseCount && waited && timeToRecover && turn > 0 && decidedShare() >= surpriseDue[surprisesTried]) {
+      if (!mustReact && surprisesTried < surpriseCount && waited && timeToRecover && turn > 0 && decidedShare() >= surpriseDue[surprisesTried]) {
         surprisesTried++;
         lastSurprise = turn;
         try {
@@ -208,13 +249,13 @@ export async function runOffice({
       const answering = last.needsAnswer && next === last.to;
       const allDone = team.every((a) => a.done) && !answering;
       try {
-        if (!mustReact && (allDone || next === MANAGER || sinceCheck >= checkEvery)) {
-          const finished = await managerTurn(maxTurns - turn);
+        if (mustReact === MANAGER || (!mustReact && (allDone || next === MANAGER || sinceCheck >= checkEvery))) {
+          const saysFinished = await managerTurn(maxTurns - turn);
           sinceCheck = 0;
           // The Manager cannot close before everyone has had a say.
-          if (finished && team.every((a) => a.lastSpoke >= 0)) return 'finished';
+          finished = saysFinished && team.every((a) => a.lastSpoke >= 0);
         } else {
-          await agentTurn(mustReact ?? team.find((a) => a.name === next), turn);
+          await agentTurn(team.find((a) => a.name === (mustReact ?? next)), turn);
           sinceCheck++;
         }
         failures = 0;
@@ -227,17 +268,17 @@ export async function runOffice({
         emit('message', messages.at(-1));
       }
     }
-    return 'turns';
   }
 
   try {
     await hire();
     const reason = await discuss();
+    emit('closing', {});
     emit('thinking', { who: MANAGER, about: 'the final plan' });
     const answer = await ask(
       'final',
       finalPrompt(goal),
-      `${describeState(team, messages, { recent: 60 })}\n\nWrite the final plan.`,
+      `${state({ recent: 60 })}\n\nWrite the final plan.`,
       { maxTokens: 6000 },
     );
     emit('plan', readPlan(answer));

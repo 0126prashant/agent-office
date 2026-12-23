@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { loadConfig } from './config.js';
 import { runOffice } from './office.js';
@@ -23,23 +23,76 @@ if (practice) {
 }
 
 const runs = new Map();
+/** A run nobody is watching is stopped after this time, so it cannot spend money unseen. */
+const UNWATCHED_MS = 120_000;
+const SAVED_NAME = /^\d{4}-\d\d-\d\dT[\d-]+Z\.json$/;
 
 function startRun({ goal, maxAgents, costLimit, surprises, config }) {
-  const run = { id: randomUUID(), goal, events: [], listeners: new Set(), stop: new AbortController(), ended: false };
+  const run = {
+    id: randomUUID(), goal, events: [], listeners: new Set(), stop: new AbortController(), ended: false,
+    inbox: [], closing: false, lastTalk: -1, seen: -1, skip: false, check: () => {}, unwatched: null,
+  };
   runs.set(run.id, run);
+  watchForLeaving(run);
   const emit = (type, data) => {
     const event = { id: run.events.length, type, data };
     run.events.push(event);
     if (type === 'end') run.ended = true;
+    if (type === 'end' || type === 'closing') run.closing = true;
+    if (type === 'message' || type === 'surprise') run.lastTalk = event.id;
     for (const send of run.listeners) send(event);
   };
-  runOffice({ goal, maxAgents, costLimit, surprises, config, signal: run.stop.signal, emit }).then(async () => {
+  // The AI stays at most one message ahead of the viewer. That way pausing also
+  // pauses the spending, and the boss can speak before it is too late.
+  const waitForViewer = () => new Promise((resolve, reject) => {
+    run.check = () => {
+      if (run.stop.signal.aborted) reject(run.stop.signal.reason);
+      else if (run.skip || run.inbox.length || run.seen >= run.lastTalk) resolve();
+    };
+    run.check();
+  });
+  runOffice({ goal, maxAgents, costLimit, surprises, config, signal: run.stop.signal, emit, inbox: run.inbox, waitForViewer }).then(async () => {
     if (practice) return;
     await mkdir(RUNS_DIR, { recursive: true });
     const name = `${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
     await writeFile(new URL(name, RUNS_DIR), JSON.stringify({ goal, model: config.model, events: run.events }, null, 2));
   }).catch((err) => console.error('Could not save the run:', err));
   return run;
+}
+
+function stopRun(run, why) {
+  run.stop.abort(new Error(why));
+  run.check();
+}
+
+function watchForLeaving(run) {
+  clearTimeout(run.unwatched);
+  if (run.ended || run.listeners.size) return;
+  run.unwatched = setTimeout(() => stopRun(run, 'nobody is watching'), UNWATCHED_MS);
+  run.unwatched.unref();
+}
+
+async function listSaved() {
+  const names = await readdir(RUNS_DIR).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
+  const recent = names.filter((name) => SAVED_NAME.test(name)).sort().reverse().slice(0, 20);
+  const saved = await Promise.all(recent.map(async (name) => {
+    try {
+      const { goal, events } = JSON.parse(await readFile(new URL(name, RUNS_DIR), 'utf8'));
+      const find = (type) => events.findLast((event) => event.type === type)?.data;
+      return {
+        name, goal,
+        savedAt: name.slice(0, 11) + name.slice(11, 19).replaceAll('-', ':') + 'Z',
+        people: find('hired')?.team.length ?? 0,
+        finished: Boolean(find('plan')),
+      };
+    } catch {
+      return null;
+    }
+  }));
+  return saved.filter((run) => run?.people);
 }
 
 function sendJson(res, status, body) {
@@ -80,7 +133,20 @@ async function handle(req, res) {
 
   if (req.method === 'GET' && pathname === '/api/status') {
     const config = loadConfig();
-    return sendJson(res, 200, { ready: Boolean(config.apiKey), model: config.model, practice });
+    const running = [...runs.values()].find((run) => !run.ended);
+    return sendJson(res, 200, {
+      ready: Boolean(config.apiKey), model: config.model, practice,
+      running: running ? { id: running.id, goal: running.goal, lastEvent: running.events.length - 1 } : null,
+    });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/saved') return sendJson(res, 200, await listSaved());
+  const savedName = pathname.startsWith('/api/saved/') && pathname.slice('/api/saved/'.length);
+  if (req.method === 'GET' && savedName && SAVED_NAME.test(savedName)) {
+    const content = await readFile(new URL(savedName, RUNS_DIR)).catch(() => null);
+    if (!content) return sendJson(res, 404, { error: 'That run was not found.' });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(content);
   }
 
   if (req.method === 'POST' && pathname === '/api/runs') {
@@ -107,10 +173,33 @@ async function handle(req, res) {
     return sendJson(res, 201, { id: run.id });
   }
 
-  const match = pathname.match(/^\/api\/runs\/([\w-]+)\/(events|stop)$/);
+  const match = pathname.match(/^\/api\/runs\/([\w-]+)\/(events|stop|say|seen|skip)$/);
   const run = match && runs.get(match[1]);
   if (run && match[2] === 'stop' && req.method === 'POST') {
-    run.stop.abort(new Error('stopped by the boss'));
+    stopRun(run, 'stopped by the boss');
+    return sendJson(res, 200, { ok: true });
+  }
+  if (run && match[2] === 'skip' && req.method === 'POST') {
+    run.skip = true;
+    run.check();
+    return sendJson(res, 200, { ok: true });
+  }
+  if (run && ['say', 'seen'].includes(match[2]) && req.method === 'POST') {
+    let body;
+    try {
+      body = await readBody(req);
+    } catch {
+      return sendJson(res, 400, { error: 'The request could not be read.' });
+    }
+    if (match[2] === 'seen') {
+      if (Number.isInteger(body?.id)) run.seen = Math.max(run.seen, body.id);
+    } else {
+      const said = typeof body?.text === 'string' ? body.text.trim().slice(0, 500) : '';
+      if (!said) return sendJson(res, 400, { error: 'Write something first.' });
+      if (run.closing) return sendJson(res, 409, { error: 'The team has finished talking, so it is too late to add this.' });
+      run.inbox.push({ to: String(body.to ?? ''), text: said });
+    }
+    run.check();
     return sendJson(res, 200, { ok: true });
   }
   if (run && match[2] === 'events' && req.method === 'GET') {
@@ -123,7 +212,11 @@ async function handle(req, res) {
     run.events.filter((event) => event.id > seen).forEach(send);
     if (run.ended) return res.end();
     run.listeners.add(send);
-    req.on('close', () => run.listeners.delete(send));
+    watchForLeaving(run);
+    req.on('close', () => {
+      run.listeners.delete(send);
+      watchForLeaving(run);
+    });
     return;
   }
   sendJson(res, 404, { error: 'Not found.' });

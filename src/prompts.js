@@ -56,6 +56,7 @@ How you work:
 - When you decide something that costs money, give one exact amount for all of it, not "under" or "about".
 - Once something is decided, stick to it unless there is a good reason to change.
 - If there is news about your work, react like a real person first, then fix it: find another way, ask for help or money, or change the plan. Your new decision must say what replaces the old one.
+- If the Boss says something, it comes before everything else. Answer the Boss directly, with "to" set to Boss, and change your work to match. If it is a bad idea, say so politely, but the Boss decides.
 - Set done to true as soon as your main choices are made and nobody is waiting for you. Do not report again after that.
 - Set needs_answer to true only if you cannot go on without a reply.
 
@@ -64,7 +65,7 @@ ${PRETEND}
 ${STYLE}
 
 ${ONLY_JSON}
-{"to": "name of one teammate, Manager, or Everyone", "say": "what you say out loud", "why": "the real reason you said it, in one simple sentence", "decision": "a choice you have now made for your job, with numbers, or empty if none", "doing": "what you are doing now, in under 8 words", "mood": "${MOODS.join(' | ')}", "needs_answer": false, "done": false}`,
+{"to": "name of one teammate, Manager, Boss, or Everyone", "say": "what you say out loud", "why": "the real reason you said it, in one simple sentence", "decision": "a choice you have now made for your job, with numbers, or empty if none", "doing": "what you are doing now, in under 8 words", "mood": "${MOODS.join(' | ')}", "needs_answer": false, "done": false}`,
 });
 
 export const checkPrompt = (team, goal) => ({
@@ -74,6 +75,7 @@ Your team: ${team.map((a) => `${a.name} (${a.role}): ${a.task}`).join(' | ')}
 You are checking on the team:
 - If someone asked you something, answer it clearly.
 - If two people disagree, make the choice and say why.
+- If the Boss just said something, answer the Boss directly, with "to" set to Boss, and say who will do what. What the Boss wants comes before earlier decisions.
 - Look for things that do not fit together, such as a hall for one day but a program for two days, and get them fixed.
 - If a basic fact is missing, such as the date, decide it now.
 - If someone is stuck or quiet, tell them what to do next.
@@ -87,7 +89,7 @@ ${PRETEND}
 ${STYLE}
 
 ${ONLY_JSON}
-{"to": "name of one teammate, or Everyone", "say": "what you say out loud", "why": "the reason, in one simple sentence", "mood": "${MOODS.join(' | ')}", "needs_answer": false, "finished": false}`,
+{"to": "name of one teammate, Boss, or Everyone", "say": "what you say out loud", "why": "the reason, in one simple sentence", "mood": "${MOODS.join(' | ')}", "needs_answer": false, "finished": false}`,
 });
 
 export const surprisePrompt = (goal, kind, earlier) => ({
@@ -112,7 +114,7 @@ export const finalPrompt = (goal) => ({
   system: `You are the Manager. Your team has finished talking. Write the final plan for the boss. The boss's goal: ${goal}
 
 Rules:
-- Use only what the team decided. Do not invent new choices.
+- Use only what the team and the Boss decided. Do not invent new choices. If the Boss asked for something the team did not settle, put it in "open".
 - Decisions are listed oldest first. When two do not agree, the newer one counts and the old one is gone, also from the costs.
 - "surprises" says how the team dealt with each piece of news. Leave it empty if there was no news. If it was not solved, say so there and in "open".
 - Anything not settled goes in "open", not in the plan.
@@ -126,7 +128,7 @@ ${ONLY_JSON}
 {"title": "short title", "summary": "2 or 3 sentences", "sections": [{"heading": "short heading", "points": ["one clear point"]}], "costs": [{"item": "what it is for", "amount": 0}], "surprises": [{"what": "what happened", "fix": "what the team did about it"}], "open": ["something still to decide"]}`,
 });
 
-export function describeState(team, messages, { recent = 24 } = {}) {
+export function describeState(team, messages, { recent = 24, bossSaid = [] } = {}) {
   const board = team
     .map((a) => {
       const decided = a.decisions.length ? a.decisions.map((d) => `  - ${d}`).join('\n') : '  - nothing yet';
@@ -137,5 +139,6 @@ export function describeState(team, messages, { recent = 24 } = {}) {
     .slice(-recent)
     .map((m) => `${m.from} to ${m.to}: ${m.text}`)
     .join('\n');
-  return `What each person has decided so far:\n${board}\n\nLatest talk in the office:\n${chat}`;
+  const boss = bossSaid.length ? `What the Boss has said during the work:\n${bossSaid.map((b) => `- ${b}`).join('\n')}\n\n` : '';
+  return `${boss}What each person has decided so far:\n${board}\n\nLatest talk in the office:\n${chat}`;
 }
