@@ -9,7 +9,7 @@ import { createSpeech } from '../src/speech.js';
 import { VOICES, voiceFor } from '../src/voices.js';
 import { startFakeAi } from './fake-ai.js';
 
-async function setUp(t, { statuses = [], key = 'k' } = {}) {
+async function setUp(t, { statuses = [], key = 'k', act = (text) => ({ text }) } = {}) {
   const calls = [];
   const server = http.createServer(async (req, res) => {
     let raw = '';
@@ -19,7 +19,7 @@ async function setUp(t, { statuses = [], key = 'k' } = {}) {
     res.end(JSON.stringify({ audios: [Buffer.from('sound').toString('base64')] }));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const fake = await startFakeAi({ override: ({ kind }) => (kind === 'speech' ? { text: 'हाँ boss', genders: ['female', 'male'] } : undefined) });
+  const fake = await startFakeAi({ override: ({ kind, user }) => (kind === 'speech' ? { genders: ['female', 'male'], ...act(JSON.parse(user).text) } : undefined) });
   const path = await mkdtemp(join(tmpdir(), 'agent-office-'));
   t.after(async () => {
     server.close();
@@ -47,21 +47,29 @@ test('a line is made once, saved and paid for once', async (t) => {
   assert.deepEqual(speech.spent('other'), { inr: 0, calls: 0 });
 });
 
-test('Hinglish is rewritten for the voice, and anger changes the delivery', async (t) => {
-  const { speech, calls } = await setUp(t);
-  await speech.speak({ ...line, language: 'hinglish', mood: 'angry' }, { payer: 'run', limit: 500 });
-  assert.equal(calls[0].text, 'हाँ boss');
+test('a line is acted out, with the voice and delivery for its feeling', async (t) => {
+  const { speech, calls } = await setUp(t, { act: () => ({ text: 'अरे! 5 लाख?!', feeling: 'angry' }) });
+  await speech.speak({ ...line, text: 'Kya, 5 lakh?', language: 'hinglish' }, { payer: 'run', limit: 500 });
+  assert.equal(calls[0].text, 'अरे! 5 लाख?!');
   assert.equal(calls[0].language_code, 'hi-IN');
-  assert.ok(calls[0].pace > 1.1 && calls[0].loudness > 1.2);
+  assert.equal(calls[0].speaker, VOICES.hinglish.male[0][1]);
+  assert.ok(calls[0].pace > 1.1 && calls[0].loudness > 1.4);
+});
+
+test('a line acted with a wrong number is spoken as it was written', async (t) => {
+  const { speech, calls } = await setUp(t, { act: () => ({ text: 'अरे! 6 लाख?!', feeling: 'happy' }) });
+  await speech.speak({ ...line, text: '5 lakh', mood: 'annoyed' }, { payer: 'run', limit: 500 });
+  assert.equal(calls[0].text, '5 lakh');
+  assert.ok(calls[0].loudness > 1.2);
 });
 
 test('the audio limit holds, even for lines made together', async (t) => {
   const { speech, calls } = await setUp(t);
-  const results = await Promise.allSettled(['one', 'two', 'six', 'ten'].map((text) => speech.speak({ ...line, text }, { payer: 'run', limit: 8 })));
+  const results = await Promise.allSettled(['one', 'two', 'six', 'ten'].map((text) => speech.speak({ ...line, text }, { payer: 'run', limit: 10 })));
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 2);
   assert.ok(results.filter((r) => r.status === 'rejected').every((r) => r.reason.stop));
   assert.equal(calls.length, 2);
-  assert.ok(speech.spent('run').inr <= 8);
+  assert.ok(speech.spent('run').inr <= 10);
 });
 
 test('a busy service is tried again, and a refused key is explained', async (t) => {
@@ -79,7 +87,7 @@ test('ten people of one gender all get different voices', () => {
   for (const [language, { manager }] of Object.entries(VOICES)) {
     for (const gender of ['male', 'female']) {
       const voices = Array.from({ length: 10 }, (_, slot) => voiceFor({ language, gender, slot }));
-      assert.equal(new Set([...voices, manager]).size, 11, `${language} ${gender}`);
+      assert.equal(new Set([...voices, manager[0]]).size, 11, `${language} ${gender}`);
     }
   }
 });

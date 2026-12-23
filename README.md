@@ -45,10 +45,10 @@ Talking stops when the work is done, when it runs out of turns (at most 70, fewe
 Tick **Speak out loud** on the start page, or **Voices** while the team works. Everyone gets their own voice, for a man or a woman. The bubble stays until the person has finished speaking, and Pause, Speed and Skip work on the voices too. With voices off, **Play** under a message speaks only that one.
 
 - The voices come from Sarvam (`bulbul:v4-flash`). In `.env`, put a key after `SARVAM_API_KEY=`, or put the path of another project's `.env` file after `SARVAM_KEY_FILE=` to use the `SARVAM_API_KEY` in there.
-- Cost: about ₹2.36 for 1,000 letters with GST, so roughly ₹0.35 for a message. Hinglish is first rewritten with the Hindi words in Hindi letters, because the voices read that much better. That small AI cost is counted as audio.
+- Cost: about ₹2.36 for 1,000 letters with GST, so roughly ₹0.35 for a message. That includes a small AI call that first turns the line into one to act out, which is counted as audio.
 - The audio cost is shown separately and has its own limit. When it is reached, the voices stop and the team carries on.
 - Sounds are saved in `audio/`, so the same line is only paid for once.
-- Sarvam has no setting for feelings. Angry people speak faster and louder.
+- Sarvam has no setting for feelings, so each line is acted: it gets short bursts, stops and small words such as "Arre!", which are heard but not shown. The numbers must stay the same. Speed and loudness follow the feeling, and many speakers switch to a second, stronger style when angry, excited or dramatic.
 
 ## Speaking as the boss
 
@@ -68,7 +68,7 @@ Finished and stopped runs are listed on the start page. Watching one again costs
 | `src/ai.js` | Talks to the AI service, retries, and adds up the cost |
 | `src/translate.js` | Translates what was already said |
 | `src/speech.js` | Makes the voices with Sarvam, saves them, and keeps to the audio limit |
-| `src/voices.js` | The list of voices, and how each mood is spoken |
+| `src/voices.js` | The list of voices, and how each feeling is spoken |
 | `src/server.js` | Small local server. Only this computer can open it |
 | `public/app.js` | The page: plays the conversation at reading speed |
 | `public/sound.js` | Gets the spoken lines for the page |
