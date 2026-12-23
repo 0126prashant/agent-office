@@ -6,13 +6,13 @@ It is a simulation: the talking and decisions come from a real AI, but vendors, 
 
 ## Start it
 
-You need Node.js 22 or newer. There is nothing to install.
+You need [uv](https://docs.astral.sh/uv/). It gets the right Python and the one package the app uses the first time you start it.
 
 1. Copy `.env.example` to `.env` and put your Muse API key after `MUSE_API_KEY=`.
-2. Run `npm start`.
+2. Run `./start`.
 3. Open the link it prints, normally http://localhost:4310. If an older copy is still using that address, the app moves to the next free one.
 
-To look around without a key or any cost, run `npm run practice`. It plays ready-made wedding replies.
+To look around without a key or any cost, run `./start --practice`. It plays ready-made wedding replies.
 
 ## How a run works
 
@@ -78,24 +78,30 @@ Finished and stopped runs are listed on the start page. Watching one again costs
 
 Runs and voices are kept on a small disk. Deleting the namespace removes everything, with the saved runs.
 
+## What it is written in
+
+The server side is Python 3.12 with one package, `aiohttp`, for the web server and the calls to the AI services. Everything runs in one process that never blocks while it waits for an answer. The page is plain HTML, CSS and JavaScript, because that is what browsers run.
+
 ## Files
 
 | File | What it does |
 |---|---|
-| `src/office.js` | Runs the team: hiring, whose turn it is, when to stop |
-| `src/people.js` | The list of natures, moods, languages, ways of talking and kinds of surprises |
-| `src/prompts.js` | What the Manager and agents are told, including how to talk |
-| `src/ai.js` | Talks to the AI service, retries, and adds up the cost |
-| `src/translate.js` | Translates what was already said |
-| `src/speech.js` | Makes the voices with Sarvam, saves them, and keeps to the audio limit |
-| `src/voices.js` | The list of voices, and how each feeling is spoken |
-| `src/server.js` | Small local server. Only this computer can open it |
+| `agent_office/office.py` | Runs the team: hiring, whose turn it is, when to stop |
+| `agent_office/people.py` | The list of natures, moods, languages, ways of talking and kinds of surprises |
+| `agent_office/prompts.py` | What the Manager and agents are told, including how to talk |
+| `agent_office/ai.py` | Talks to the AI service, retries, and adds up the cost |
+| `agent_office/translate.py` | Translates what was already said |
+| `agent_office/speech.py` | Makes the voices with Sarvam, saves them, and keeps to the audio limit |
+| `agent_office/voices.py` | The list of voices, and how each feeling is spoken |
+| `agent_office/config.py` | Reads the settings and keys from `.env` |
+| `agent_office/practice.py` | The pretend AI for practice mode and the tests |
+| `agent_office/server.py` | Small local server. Only this computer can open it |
 | `public/app.js` | The page: plays the conversation at reading speed |
 | `public/sound.js` | Gets the spoken lines for the page |
 | `public/words.js` | Keeps the words on the page in the chosen language |
 | `public/scene.js` | Draws the office and moves the people |
 | `public/layout.js` | Where desks stand and how to walk around them |
-| `test/` | Tests and the pretend AI. Run them with `npm test` |
+| `tests/` | Tests. Run them with `uv run pytest` |
 
 Finished runs are saved in `runs/` and sounds in `audio/`. Those folders and `.env` are never uploaded to GitHub.
 

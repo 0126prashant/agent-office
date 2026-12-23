@@ -51,10 +51,25 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: app
-          image: public.ecr.aws/docker/library/node:22-alpine
+          image: public.ecr.aws/docker/library/python:3.12-alpine
           command: [sh, -c]
           args:
-            - mkdir -p /data/runs /data/audio && tar -xzf /code/app.tgz -C /app && ln -sfn /data/runs /app/runs && ln -sfn /data/audio /app/audio && cd /app && exec node src/server.js
+            - |
+              set -e
+              mkdir -p /data/runs /data/audio /data/tmp
+              tar -xzf /code/app.tgz -C /app
+              ln -sfn /data/runs /app/runs
+              ln -sfn /data/audio /app/audio
+              cd /app
+              # The packages stay on the disk, so they are fetched only when their versions change.
+              export TMPDIR=/data/tmp
+              packages=/data/packages/$(sha256sum requirements.txt | cut -c1-16)
+              if [ ! -e $packages/ready ]; then
+                rm -rf /data/packages
+                pip install --quiet --no-cache-dir --disable-pip-version-check --only-binary :all: --require-hashes --target $packages -r requirements.txt
+                touch $packages/ready
+              fi
+              PYTHONPATH=$packages exec python -m agent_office
           envFrom: [{ secretRef: { name: keys } }]
           env:
             - name: PRIVATE_HOST

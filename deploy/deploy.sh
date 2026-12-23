@@ -6,19 +6,23 @@ cd "$(dirname "$0")/.."
 KUBECTL="${KUBECTL:-kubectl}"
 k() { "$KUBECTL" --context "$CONTEXT" "$@"; }
 if [ "${1:-}" = keys ]; then
-  node --input-type=module -e '
-    const { loadConfig } = await import(process.cwd() + "/src/config.js");
-    const c = loadConfig();
-    if (!c.apiKey || !c.sarvamKey) { console.error("A key is missing."); process.exit(1); }
-    const data = { MUSE_API_KEY: c.apiKey, SARVAM_API_KEY: c.sarvamKey };
-    console.log(JSON.stringify({ apiVersion: "v1", kind: "Secret", metadata: { name: "keys", namespace: "agent-office" }, stringData: data }));
+  uv run --frozen python -c '
+import json, sys
+from agent_office.config import load_config
+c = load_config()
+if not c.api_key or not c.sarvam_key:
+    sys.exit("A key is missing.")
+keys = {"MUSE_API_KEY": c.api_key, "SARVAM_API_KEY": c.sarvam_key}
+print(json.dumps({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "keys", "namespace": "agent-office"}, "stringData": keys}))
   ' | k apply --server-side -f - >/dev/null
   echo "The keys are saved on the server."
   exit
 fi
-code=$(mktemp)
-trap 'rm -f "$code"' EXIT
-COPYFILE_DISABLE=1 tar -czf "$code" src public package.json
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+uv export --frozen --quiet --no-dev --no-emit-project --no-header -o "$work/requirements.txt" >/dev/null
+cp -R agent_office public "$work"
+COPYFILE_DISABLE=1 tar -czf "$work/app.tgz" -C "$work" --exclude __pycache__ agent_office public requirements.txt
 k apply -f deploy/agent-office.yaml
-k -n agent-office create configmap code --from-file=app.tgz="$code" --dry-run=client -o yaml | k apply --server-side -f -
+k -n agent-office create configmap code --from-file=app.tgz="$work/app.tgz" --dry-run=client -o yaml | k apply --server-side -f -
 k -n agent-office rollout restart deployment/agent-office

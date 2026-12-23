@@ -1,0 +1,15 @@
+[project]
+name = "agent-office"
+version = "0.2.0"
+description = "Give a goal to a manager AI and watch its team of agents work it out"
+requires-python = ">=3.12"
+dependencies = ["aiohttp>=3.14,<4"]
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff>=0.14"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 130
