@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { extractJson } from '../src/ai.js';
+import { pickNext, readTeam, runOffice } from '../src/office.js';
+import { startFakeAi } from './fake-ai.js';
+
+async function run(t, { override, onEvent, ...options } = {}) {
+  const fake = await startFakeAi({ override });
+  t.after(fake.close);
+  const stop = new AbortController();
+  const events = [];
+  await runOffice({
+    goal: 'Arrange a wedding for 300 guests',
+    config: { apiKey: 'x', baseUrl: fake.url, model: 'm', priceIn: 0.07, priceOut: 0.35, usdToInr: 90 },
+    signal: stop.signal,
+    emit: (type, data) => {
+      events.push({ type, data });
+      onEvent?.(type, data, stop);
+    },
+    aiOptions: { retryDelayMs: 1 },
+    ...options,
+  });
+  assert.equal(events.filter((e) => e.type === 'end').length, 1);
+  assert.equal(events.at(-1).type, 'end');
+  return { events, requests: fake.requests, of: (type) => events.filter((e) => e.type === type).map((e) => e.data) };
+}
+
+test('a full run hires, talks and writes a plan', async (t) => {
+  const { of } = await run(t);
+  assert.equal(of('hired')[0].team.length, 4);
+  assert.deepEqual(of('end')[0], { reason: 'finished' });
+  const speakers = new Set(of('message').map((m) => m.from));
+  assert.deepEqual([...speakers].sort(), ['Arjun', 'Kavya', 'Manager', 'Meena', 'Ravi']);
+  assert.equal(of('plan')[0].costs.length, 2);
+  assert.ok(of('cost').at(-1).inr > 0);
+});
+
+test('a team of one works', async (t) => {
+  const { of } = await run(t, { maxAgents: 1 });
+  assert.equal(of('hired')[0].team.length, 1);
+  assert.deepEqual(of('end')[0], { reason: 'finished' });
+});
+
+test('the team never goes above the limit and names stay unique', () => {
+  const person = (name) => ({ name, role: 'x', task: 'y' });
+  const many = Array.from({ length: 15 }, (_, i) => person(`P${i}`));
+  assert.equal(readTeam({ team: many }, 10).length, 10);
+  assert.deepEqual(readTeam({ team: [person('Asha'), person('asha'), person('Manager'), {}] }, 10).map((a) => a.name), ['Asha']);
+});
+
+test('endless talking is stopped and still gives a plan', async (t) => {
+  const { of } = await run(t, {
+    override: ({ kind }) =>
+      kind === 'turn' ? { to: 'Ravi', say: 'What do you think?', done: false }
+      : kind === 'check' ? { to: 'Everyone', say: 'Keep going.', finished: false }
+      : undefined,
+  });
+  assert.equal(of('end')[0].reason, 'turns');
+  assert.equal(of('plan').length, 1);
+});
+
+test('the cost limit stops the talking', async (t) => {
+  const { of } = await run(t, { costLimit: 0.1 });
+  assert.equal(of('end')[0].reason, 'cost');
+  assert.equal(of('plan').length, 1);
+});
+
+test('stopping ends the run without a plan', async (t) => {
+  const { of } = await run(t, { onEvent: (type, _data, stop) => type === 'hired' && stop.abort(new Error('stop')) });
+  assert.equal(of('end')[0].reason, 'stopped');
+  assert.equal(of('plan').length, 0);
+});
+
+test('a wrong key gives a clear message at once', async (t) => {
+  const { of, requests } = await run(t, { override: () => ({ status: 401 }) });
+  assert.match(of('end')[0].message, /key was not accepted/);
+  assert.equal(requests.length, 1);
+});
+
+test('busy service and empty answers are tried again', async (t) => {
+  const { of, requests } = await run(t, {
+    override: ({ count }) => (count === 1 ? { status: 429 } : count === 2 ? '' : undefined),
+  });
+  assert.equal(of('end')[0].reason, 'finished');
+  assert.ok(requests[2].max_tokens > requests[1].max_tokens);
+});
+
+test('two people cannot talk only to each other forever', () => {
+  const team = ['A', 'B', 'C'].map((name) => ({ name, done: false, lastSpoke: name === 'C' ? -1 : 5 }));
+  const messages = [['A', 'B'], ['B', 'A'], ['A', 'B'], ['B', 'A']].map(([from, to]) => ({ from, to }));
+  assert.equal(pickNext(team, messages.slice(0, 2)), 'A');
+  assert.equal(pickNext(team, messages), 'C');
+});
+
+test('JSON is found inside extra text', () => {
+  assert.deepEqual(extractJson('Sure! ```json\n{"say": "a } b"}\n```'), { say: 'a } b' });
+  assert.equal(extractJson('no json'), null);
+});

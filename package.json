@@ -1,0 +1,13 @@
+{
+  "name": "agent-office",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Give a goal to a manager AI and watch its team of agents work it out",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.js",
+    "practice": "node src/server.js --practice",
+    "test": "node --test"
+  }
+}
