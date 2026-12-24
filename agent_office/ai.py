@@ -11,6 +11,10 @@ from .config import Config
 
 TIMEOUT_SECONDS = 90
 MAX_TRIES = 4
+# Not every AI service knows these settings. When one is refused, the same call is
+# made with the other name, or without it, and that is remembered.
+SPARE = {"max_tokens": "max_completion_tokens", "prompt_cache_key": None, "reasoning_effort": None}
+refused: dict[tuple[str, str], set[str]] = {}
 
 
 class AiError(Exception):
@@ -40,11 +44,11 @@ def extract_json(text: str) -> dict | None:
 
 def explain(status: int) -> str:
     if status in (401, 403):
-        return "The Muse API key was not accepted. Check MUSE_API_KEY in the .env file."
+        return "The AI service did not accept the API key. Check the key."
     if status == 402:
-        return "The Muse account has a billing problem. Check billing on dev.meta.ai."
+        return "The AI account has a billing problem, such as no credit left."
     if status == 404:
-        return "The AI model was not found. Check MUSE_MODEL in the .env file."
+        return "The AI service does not know this model. Check the name of the model."
     return f"The AI service refused the request (code {status})."
 
 
@@ -68,6 +72,7 @@ class Ai:
         self.inr = 0.0
 
     async def _post(self, body: dict) -> dict:
+        without = refused.setdefault((self.config.base_url, self.config.model), set())
         attempt = 1
         while True:
             delay = self.retry_delay * 2 ** (attempt - 1)
@@ -75,11 +80,17 @@ class Ai:
                 async with self.http.post(
                     f"{self.config.base_url}/chat/completions",
                     headers={"Authorization": f"Bearer {self.config.api_key}"},
-                    json=body,
+                    json=self._known(body, without),
                     timeout=aiohttp.ClientTimeout(total=TIMEOUT_SECONDS),
                 ) as response:
                     if response.ok:
                         return await response.json(content_type=None)
+                    if response.status in (400, 422):
+                        reply = await response.text()
+                        unknown = next((name for name in SPARE if name in body and name not in without and name in reply), None)
+                        if unknown:
+                            without.add(unknown)
+                            continue
                     if response.status != 429 and response.status < 500:
                         raise AiError(explain(response.status), fatal=True)
                     busy = response.status == 429
@@ -92,6 +103,11 @@ class Ai:
                 raise AiError(problem)
             await asyncio.sleep(delay)
             attempt += 1
+
+    @staticmethod
+    def _known(body: dict, without: set[str]) -> dict:
+        names = {name: SPARE[name] if name in without else name for name in body}
+        return {names[name]: value for name, value in body.items() if names[name]}
 
     async def ask(self, kind: str, system: str, user: str, *, max_tokens: int = 3000, effort: str = "low") -> dict:
         """Asks for a JSON object. `kind` names the type of call."""

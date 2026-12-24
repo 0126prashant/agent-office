@@ -12,7 +12,10 @@ from agent_office.config import load_config
 c = load_config()
 if not c.api_key or not c.sarvam_key:
     sys.exit("A key is missing.")
-keys = {"MUSE_API_KEY": c.api_key, "SARVAM_API_KEY": c.sarvam_key}
+keys = {
+    "AI_API_KEY": c.api_key, "AI_BASE_URL": c.base_url, "AI_MODEL": c.model,
+    "PRICE_IN_USD": str(c.price_in), "PRICE_OUT_USD": str(c.price_out), "SARVAM_API_KEY": c.sarvam_key,
+}
 print(json.dumps({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "keys", "namespace": "agent-office"}, "stringData": keys}))
   ' | k apply --server-side -f - >/dev/null
   echo "The keys are saved on the server."

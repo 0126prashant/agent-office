@@ -54,13 +54,37 @@ It works on a phone too:
 
 ## Start it
 
-You need [uv](https://docs.astral.sh/uv/). It gets the right Python and the one package the app uses the first time you start it.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/). It gets the right Python and the one package the app uses the first time you start it.
 
-1. Copy `.env.example` to `.env` and put your Muse API key after `MUSE_API_KEY=`.
-2. Run `./start`.
-3. Open the link it prints, normally http://localhost:4310. If an older copy is still using that address, the app moves to the next free one.
+```bash
+git clone https://github.com/0126prashant/agent-office.git
+cd agent-office
+./start
+```
+
+On Windows, run `uv run python -m agent_office` instead of `./start`.
+
+Open the link it prints, normally http://localhost:4310. If an older copy is still using that address, the app moves to the next free one. Then add your own API key, as described below.
 
 To look around without a key or any cost, run `./start --practice`. It plays ready-made wedding replies.
+
+## Use your own API keys
+
+The app has no keys of its own. You bring yours, and you pay the AI service directly.
+
+![The form for your own API keys](docs/images/keys.png)
+
+1. Open **Your API keys** on the start page and choose your AI service: Meta Muse, OpenAI, Google Gemini, OpenRouter or another one.
+2. Fill in the key, the model and its prices. For Meta Muse everything except the key is filled in already. For the others, the link in the form opens the page with their models and prices.
+3. Press **Check and save**. The app makes one tiny AI call and saves the key only if it works.
+
+- **Another service** works if it takes the same requests as OpenAI's chat completions. That includes models on your own computer, for example Ollama at `http://localhost:11434/v1`. Write anything as the key and 0 as both prices.
+- **The prices matter.** The cost limit is worked out from them. With a price of 0 there is no cost limit, only the limit on turns.
+- **Voices** need a separate key from [Sarvam](https://www.sarvam.ai/). You can leave it out.
+- **Your keys stay with you.** They are saved in the `.env` file on your computer, which git ignores. Each key is sent only to the service it belongs to, and never back to the page.
+- You can also copy `.env.example` to `.env` and fill it in by hand. To remove a key, delete its line there.
+
+The app was built and tested with Meta Muse Ember 1.1, where a run costs about ₹0.20 to ₹1 without voices. Other services and models have not been tried with real keys yet. A very small model may give answers the app cannot read.
 
 ## How a run works
 
@@ -101,7 +125,7 @@ Tick **Blame mode** on the start page or while the team works, or tell the Manag
 
 Tick **Speak out loud** on the start page, or **Voices** while the team works. Everyone gets their own voice, for a man or a woman. The bubble stays until the person has finished speaking, and Pause, Speed and Skip work on the voices too. With voices off, **Play** under a message speaks only that one.
 
-- The voices come from Sarvam (`bulbul:v4-flash`). In `.env`, put a key after `SARVAM_API_KEY=`, or put the path of another project's `.env` file after `SARVAM_KEY_FILE=` to use the `SARVAM_API_KEY` in there.
+- The voices come from Sarvam (`bulbul:v4-flash`). Add a key under **Your API keys**, or put the path of another project's `.env` file after `SARVAM_KEY_FILE=` to use the `SARVAM_API_KEY` in there.
 - Cost: about ₹2.36 for 1,000 letters with GST, so roughly ₹0.35 for a message. That includes a small AI call that first turns the line into one to act out, which is counted as audio.
 - The audio cost is shown separately and has its own limit. When it is reached, the voices stop and the team carries on.
 - Sounds are saved in `audio/`, so the same line is only paid for once.
@@ -153,6 +177,10 @@ The server side is Python 3.12 with one package, `aiohttp`, for the web server a
 
 Finished runs are saved in `runs/` and sounds in `audio/`. Those folders and `.env` are never uploaded to GitHub.
 
+## Licence
+
+MIT, see [LICENSE](LICENSE). You may use, change and share it.
+
 ## Plan
 
 - [x] Phase 1: agent brain with a plain chat view
@@ -162,3 +190,4 @@ Finished runs are saved in `runs/` and sounds in `audio/`. Those folders and `.e
 - [x] English, Hinglish and Hindi, and ways of talking set by the Manager or the boss
 - [x] Voices from Sarvam, with their own cost and limit
 - [x] Blame mode, with a verdict at the end
+- [x] Your own API keys, for Muse or another AI service

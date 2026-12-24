@@ -9,6 +9,7 @@ import os
 import re
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -16,7 +17,7 @@ from uuid import uuid4
 from aiohttp import web
 
 from .ai import Ai, AiError, open_http
-from .config import Config, load_config
+from .config import Config, keys_are_fixed, load_config, save_env
 from .office import Office, Settings
 from .people import LANGUAGES, MOODS, TONES
 from .speech import Line, Speech, SpeechError
@@ -39,6 +40,9 @@ PAGES = {
 }
 SAVED_NAME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9-]+Z\.json")
 AUDIO_NAME = r"{name:[0-9a-f]{40}\.mp3}"
+# Only an address like this may get a key: safe on the way, or on this computer.
+SAFE_ADDRESS = re.compile(r"https://[\w.-]+(:\d+)?(/[\w./-]*)?|http://(localhost|127\.0\.0\.1)(:\d+)?(/[\w./-]*)?", re.ASCII)
+SETTING = re.compile(r"""[^\s"'#\\\x00-\x1f\x7f-\U0010ffff]{0,300}""")
 # A run nobody is watching is stopped after this time, so it cannot spend money unseen.
 UNWATCHED_SECONDS = 120
 
@@ -174,6 +178,7 @@ class Server:
         app.add_routes([
             *(web.get(path, self.page) for path in PAGES),
             web.get("/api/status", self.status),
+            web.post("/api/keys", self.change_keys),
             web.get("/api/saved", self.list_saved),
             web.get("/api/saved/{name}", self.saved_run),
             web.get(f"/audio/{AUDIO_NAME}", self.sound),
@@ -211,12 +216,48 @@ class Server:
         run = self.running()
         return web.json_response({
             "ready": bool(config.api_key), "model": config.model, "practice": self.practice,
+            "address": config.base_url, "priceIn": config.price_in, "priceOut": config.price_out,
+            "keysFixed": self.practice or keys_are_fixed(),
             "voices": not self.practice and bool(config.sarvam_key),
             "running": run and {
                 "id": run.id, "goal": run.goal, "lastEvent": len(run.events) - 1, "language": run.settings.language,
                 "blame": run.settings.blame, "audio": self.speech.spent(run.id),
             },
         })
+
+    async def change_keys(self, request: web.Request) -> web.Response:
+        """Saves the user's own keys on this computer. They are never sent back to the page."""
+        if self.practice or keys_are_fixed():
+            return refuse(403, "The keys are set outside the page here, so they cannot be changed on it.")
+        body = await read_body(request)
+        address, model, key, sarvam = (text_of(body.get(name)) for name in ("address", "model", "key", "sarvamKey"))
+        address = address.rstrip("/")
+        prices = [clamp(body.get(name), 0, 1000, -1) for name in ("priceIn", "priceOut")]
+        if not all(SETTING.fullmatch(value) for value in (address, model, key, sarvam)):
+            return refuse(400, "A key, model or address cannot have spaces or quotes in it.")
+        old = load_config()
+        changes = {"SARVAM_API_KEY": sarvam} if sarvam else {}
+        if key or not sarvam or (address, model, *prices) != (old.base_url, old.model, old.price_in, old.price_out):
+            if not SAFE_ADDRESS.fullmatch(address):
+                return refuse(400, "The address must start with https://, or be on this computer.")
+            if not model or min(prices) < 0:
+                return refuse(400, "Fill in the model and both prices. The cost limit needs the prices.")
+            # A key is never sent to a service it was not entered for.
+            if not key and (address != old.base_url or not old.api_key):
+                return refuse(400, "Enter the API key for this AI service.")
+            new = replace(
+                old, base_url=address, model=model, api_key=key or old.api_key, price_in=prices[0], price_out=prices[1],
+            )
+            try:
+                await Ai(new, self.http, retry_delay=0.5).ask("test", 'Answer only with this JSON: {"ok": true}', "Go")
+            except AiError as err:
+                return refuse(400, f"Not saved. {err}")
+            changes |= {
+                "AI_API_KEY": new.api_key, "AI_BASE_URL": address, "AI_MODEL": model,
+                "PRICE_IN_USD": str(prices[0]), "PRICE_OUT_USD": str(prices[1]),
+            }
+        save_env(changes)
+        return web.json_response({"ok": True})
 
     async def sound(self, request: web.Request) -> web.Response:
         try:
@@ -321,7 +362,7 @@ class Server:
             return refuse(400, "Write a goal first.")
         config = load_config()
         if not config.api_key:
-            return refuse(400, "Add MUSE_API_KEY to the .env file first.")
+            return refuse(400, "Add your own API key first, under Your API keys.")
         if self.running():
             return refuse(409, "The team is already working on a goal. Stop it first.")
         run = Run(goal, Settings(

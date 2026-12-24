@@ -607,7 +607,7 @@ function openOffice(goal, { live, language, blame = false, events = [], payer = 
   $('blame').checked = blame;
   chooseLanguage(language);
   $('goal-shown').textContent = live ? goal : `Replay: ${goal}`;
-  for (const id of ['start', 'saved']) $(id).hidden = true;
+  for (const id of ['start', 'keys', 'saved']) $(id).hidden = true;
   for (const id of ['office', 'controls']) $(id).hidden = false;
   $('boss').hidden = !live;
   $('stop').hidden = !live;
@@ -770,6 +770,7 @@ $('again').addEventListener('click', () => {
   clearOffice();
   $('office').hidden = true;
   $('start').hidden = false;
+  $('keys').hidden = status.keysFixed;
   $('goal').focus();
   drawSaved();
 });
@@ -804,19 +805,82 @@ for (const list of [$('start-tone'), $('tone')]) {
   list.append(...Object.entries(TONES).map(([value, textContent]) => el('option', { value, textContent })));
 }
 
-const status = await fetch('/api/status').then((r) => r.json());
-canSpeak = status.voices;
-$('audio-limit').value = localStorage.getItem('audio-limit') || 10;
-setVoices(canSpeak && localStorage.getItem('voices') === 'on');
-$('start-voices').disabled = !canSpeak;
-if (!canSpeak) $('voices-note').textContent = status.practice ? 'There are no voices in practice mode.' : 'To hear voices, add a Sarvam key to the .env file.';
-if (status.practice) {
-  $('notice').textContent = 'Practice mode: these are ready-made wedding replies, not real AI. No money is spent, and the cost shown is only an example.';
-  $('notice').hidden = false;
-} else if (!status.ready) {
-  $('notice').textContent = 'No API key yet. Put your Muse key in the .env file, then press Start work.';
-  $('notice').hidden = false;
+/** Services that take the same kind of request. The user fills in the model and prices, because those change often. */
+const SERVICES = {
+  'https://api.meta.ai/v1': { name: 'Meta Muse', link: 'https://dev.meta.ai', model: 'muse-ember-1.1', priceIn: 0.07, priceOut: 0.35 },
+  'https://api.openai.com/v1': { name: 'OpenAI', link: 'https://platform.openai.com/docs/pricing' },
+  'https://generativelanguage.googleapis.com/v1beta/openai': { name: 'Google Gemini', link: 'https://ai.google.dev/gemini-api/docs/pricing' },
+  'https://openrouter.ai/api/v1': { name: 'OpenRouter', link: 'https://openrouter.ai/models' },
+  '': { name: 'Another service' },
+};
+$('service').append(...Object.entries(SERVICES).map(([value, { name }]) => el('option', { value, textContent: name })));
+
+let status;
+function drawService() {
+  const address = $('service').value;
+  const { link, model = '', priceIn = '', priceOut = '' } = SERVICES[address];
+  const saved = status.ready && (address ? address === status.address : !(status.address in SERVICES));
+  $('address-label').hidden = Boolean(address);
+  $('address').value = saved ? status.address : address;
+  $('model').value = saved ? status.model : model;
+  $('price-in').value = saved ? status.priceIn : priceIn;
+  $('price-out').value = saved ? status.priceOut : priceOut;
+  $('key').value = '';
+  $('key').required = !saved;
+  $('key').placeholder = saved ? 'Saved. Write here to change it' : '';
+  $('service-link').hidden = !link;
+  if (link) $('service-link').href = link;
 }
+
+async function readStatus() {
+  status = await fetch('/api/status').then((r) => r.json());
+  canSpeak = status.voices;
+  setVoices(canSpeak && localStorage.getItem('voices') === 'on');
+  $('start-voices').disabled = !canSpeak;
+  $('voices-note').textContent = canSpeak ? '' : status.practice ? 'There are no voices in practice mode.' : 'To hear voices, add a Sarvam key under Your API keys.';
+  $('notice').textContent = status.practice
+    ? 'Practice mode: these are ready-made wedding replies, not real AI. No money is spent, and the cost shown is only an example.'
+    : 'Add your own API key below, then give the team a goal.';
+  $('notice').hidden = status.ready && !status.practice;
+  $('keys').hidden = status.keysFixed;
+  $('sarvam-key').value = '';
+  $('sarvam-key').placeholder = canSpeak ? 'Saved. Write here to change it' : '';
+  $('service').value = status.address in SERVICES ? status.address : '';
+  drawService();
+}
+
+$('service').addEventListener('change', drawService);
+
+$('keys-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = $('keys-form').querySelector('button');
+  button.disabled = true;
+  $('keys-note').className = 'hint';
+  $('keys-note').textContent = 'Checking the key with one tiny AI call.';
+  try {
+    const response = await fetch('/api/keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address: $('address').value, model: $('model').value, key: $('key').value,
+        priceIn: $('price-in').value, priceOut: $('price-out').value, sarvamKey: $('sarvam-key').value,
+      }),
+    });
+    const answer = await response.json();
+    if (!response.ok) throw new Error(answer.error);
+    await readStatus();
+    $('keys-note').textContent = 'Saved. You can start now.';
+  } catch (err) {
+    $('keys-note').className = 'error';
+    $('keys-note').textContent = err instanceof TypeError ? 'The app is not running. Start it again and retry.' : err.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$('audio-limit').value = localStorage.getItem('audio-limit') || 10;
+await readStatus();
+$('keys').open = !status.ready;
 if (status.running) {
   openOffice(status.running.goal, { live: true, language: status.running.language, blame: status.running.blame, payer: status.running.id });
   if (status.running.audio.inr) audioCost = status.running.audio;

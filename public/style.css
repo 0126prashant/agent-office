@@ -85,6 +85,14 @@ select { padding: 6px 10px; color: var(--text); }
 #boss .row { display: flex; gap: 8px; margin-top: 6px; }
 #boss input { flex: 1; min-width: 0; }
 #boss-note { margin: 6px 0 0; color: var(--soft); font-size: 14px; min-height: 21px; }
+#keys { max-width: 680px; margin: 32px auto 0; font-size: 16px; }
+#keys summary { font-weight: 600; color: var(--main); }
+#keys-form { display: grid; gap: 16px; padding: 14px 0 0; }
+#keys .options input { width: 200px; }
+#keys .options .wide { flex: 1 1 100%; }
+#keys .options .wide input { width: 100%; }
+#keys a { color: var(--main); }
+#keys-note { margin: 0; }
 #saved { max-width: 680px; margin: 48px auto 0; }
 #saved button {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; width: 100%; text-align: left;

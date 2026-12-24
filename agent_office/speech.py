@@ -65,7 +65,7 @@ def numbers_in(text: str) -> list[str]:
 
 def explain(status: int) -> str:
     if status in (401, 403):
-        return "The Sarvam key was not accepted. Check it in the .env file."
+        return "Sarvam did not accept the key. Check the key."
     if status == 402:
         return "The Sarvam account has no credit left."
     return f"Sarvam refused to make the voice (code {status})."
@@ -178,7 +178,7 @@ class Speech:
             if (self.folder / name).exists():
                 return name
             if not config.sarvam_key:
-                raise SpeechError("No Sarvam key was found. See the README.", stop=True)
+                raise SpeechError("There is no Sarvam key yet. Add one under Your API keys.", stop=True)
 
             account = self.accounts[payer]
             # A little more than the line should cost, so lines made together cannot pass the limit.

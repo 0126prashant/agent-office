@@ -7,6 +7,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENV_FILE = Path(__file__).parent.parent / ".env"
+# The MUSE_ names are from before other AI services could be used.
+AI_KEY = ("AI_API_KEY", "MUSE_API_KEY")
+AI_URL = ("AI_BASE_URL", "MUSE_BASE_URL")
+AI_MODEL = ("AI_MODEL", "MUSE_MODEL")
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -19,6 +23,29 @@ def read_env(path: Path) -> dict[str, str]:
             quoted = len(value) > 1 and value[0] in "\"'" and value[0] == value[-1]
             values[found[1]] = value[1:-1] if quoted else value
     return values
+
+
+def save_env(changes: dict[str, str]) -> None:
+    """Changes values in the .env file and leaves its other lines as they are. Only this user can read the file."""
+    path = ENV_FILE.resolve()
+    lines = path.read_text("utf-8").splitlines() if path.exists() else []
+    left = dict(changes)
+    for i, line in enumerate(lines):
+        name = line.removeprefix("export ").partition("=")[0].strip()
+        if name in changes:
+            lines[i] = f"{name}={changes[name]}"
+            left.pop(name, None)
+    lines += [f"{name}={value}" for name, value in left.items()]
+    new = path.with_name(".env.new")
+    new.unlink(missing_ok=True)
+    with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+        file.write("\n".join(lines) + "\n")
+    new.replace(path)
+
+
+def keys_are_fixed() -> bool:
+    """On a server the key comes from outside the app, so it cannot be changed on the page."""
+    return any(os.environ.get(name) for name in AI_KEY)
 
 
 def key_from(path: str) -> str:
@@ -52,12 +79,13 @@ def load_config() -> Config:
     except FileNotFoundError:
         file = {}
 
-    def get(key: str, fallback="") -> str:
-        return (os.environ.get(key) or file.get(key) or str(fallback)).strip()
+    def get(*names: str, fallback="") -> str:
+        found = (source.get(name) for source in (os.environ, file) for name in names)
+        return next(filter(None, found), str(fallback)).strip()
 
     def number(key: str, fallback: float) -> float:
         try:
-            value = float(get(key, fallback))
+            value = float(get(key, fallback=fallback))
         except ValueError:
             value = math.nan
         if not math.isfinite(value) or value < 0:
@@ -65,14 +93,14 @@ def load_config() -> Config:
         return value
 
     return Config(
-        api_key=get("MUSE_API_KEY"),
-        base_url=get("MUSE_BASE_URL", Config.base_url).rstrip("/"),
-        model=get("MUSE_MODEL", Config.model),
+        api_key=get(*AI_KEY),
+        base_url=get(*AI_URL, fallback=Config.base_url).rstrip("/"),
+        model=get(*AI_MODEL, fallback=Config.model),
         price_in=number("PRICE_IN_USD", Config.price_in),
         price_out=number("PRICE_OUT_USD", Config.price_out),
         usd_to_inr=number("USD_TO_INR", Config.usd_to_inr),
         sarvam_key=get("SARVAM_API_KEY") or key_from(get("SARVAM_KEY_FILE")).strip(),
-        sarvam_url=get("SARVAM_BASE_URL", Config.sarvam_url).rstrip("/"),
-        sarvam_model=get("SARVAM_MODEL", Config.sarvam_model),
+        sarvam_url=get("SARVAM_BASE_URL", fallback=Config.sarvam_url).rstrip("/"),
+        sarvam_model=get("SARVAM_MODEL", fallback=Config.sarvam_model),
         sarvam_inr_per_1000=number("SARVAM_INR_PER_1000", Config.sarvam_inr_per_1000),
     )

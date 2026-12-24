@@ -114,12 +114,12 @@ async def test_a_busy_service_is_tried_again_and_a_refused_key_is_explained(tmp_
         await speech.speak(LINE, **PAY)
         assert len(calls) == 3
     async with studio(tmp_path / "b", statuses=[403]) as (speech, _):
-        with pytest.raises(SpeechError, match="not accepted") as refused:
+        with pytest.raises(SpeechError, match="did not accept") as refused:
             await speech.speak(LINE, **PAY)
         assert refused.value.stop
         assert speech.spent("run")["inr"] == 0
     async with studio(tmp_path / "c", key="") as (speech, _):
-        with pytest.raises(SpeechError, match="No Sarvam key"):
+        with pytest.raises(SpeechError, match="no Sarvam key"):
             await speech.speak(LINE, **PAY)
 
 

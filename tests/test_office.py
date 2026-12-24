@@ -1,6 +1,8 @@
 import asyncio
 
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 
 from agent_office.ai import Ai, extract_json, open_http
 from agent_office.config import Config
@@ -232,7 +234,7 @@ async def test_stopping_ends_the_run_without_a_plan():
 
 async def test_a_wrong_key_gives_a_clear_message_at_once():
     result = await run(override=lambda **_: {"status": 401})
-    assert "key was not accepted" in result.of("end")[0]["message"]
+    assert "did not accept the API key" in result.of("end")[0]["message"]
     assert len(result.requests) == 1
 
 
@@ -259,3 +261,24 @@ def test_json_is_found_inside_extra_text():
     assert extract_json('Sure! ```json\n{"say": "a } b"}\n```') == {"say": "a } b"}
     assert extract_json('<think>{"say": "no"}</think> {oops} {"say": "yes"}') == {"say": "yes"}
     assert extract_json("no json") is None
+
+
+async def test_settings_an_ai_service_does_not_know_are_left_out():
+    async def picky(request):
+        body = await request.json()
+        bodies.append(body)
+        for name in ("max_tokens", "prompt_cache_key"):
+            if name in body:
+                return web.json_response({"error": {"message": f"Unsupported parameter: '{name}'"}}, status=400)
+        return web.json_response({"choices": [{"message": {"content": '{"ok": true}'}}]})
+
+    bodies = []
+    app = web.Application()
+    app.router.add_post("/chat/completions", picky)
+    async with TestServer(app) as service, open_http() as http:
+        config = Config(api_key="x", base_url=str(service.make_url("")).rstrip("/"), model="m")
+        assert await Ai(config, http).ask("test", "s", "u") == {"ok": True}
+        assert await Ai(config, http).ask("test", "s", "u") == {"ok": True}
+    assert len(bodies) == 4  # Two tries were refused, and that is remembered for the next call.
+    assert bodies[-1]["max_completion_tokens"] == 3000
+    assert "prompt_cache_key" not in bodies[-1] and bodies[-1]["reasoning_effort"] == "low"

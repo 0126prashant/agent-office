@@ -48,6 +48,40 @@
     <p id="voices-note" class="hint"></p>
     <p id="error" class="error" role="alert"></p>
   </form>
+  <details id="keys" hidden>
+    <summary>Your API keys</summary>
+    <form id="keys-form" autocomplete="off">
+      <p class="hint">The app uses your own keys, so you pay the AI service directly. They are saved only on this computer, in the <code>.env</code> file.</p>
+      <div class="options">
+        <label>AI service
+          <select id="service"></select>
+        </label>
+        <label>Model
+          <input id="model" required spellcheck="false">
+        </label>
+        <label id="address-label" class="wide">Address
+          <input id="address" required spellcheck="false" placeholder="https://api.example.com/v1">
+        </label>
+        <label class="wide">API key
+          <input id="key" type="password" autocomplete="new-password">
+        </label>
+        <label>Price for input ($)
+          <input id="price-in" type="number" min="0" max="1000" step="any" required>
+        </label>
+        <label>Price for output ($)
+          <input id="price-out" type="number" min="0" max="1000" step="any" required>
+        </label>
+      </div>
+      <p class="hint">Prices are for 1 million tokens. The cost limit is worked out from them. <a id="service-link" target="_blank" rel="noopener">Get a key and see the prices</a></p>
+      <div class="options">
+        <label class="wide">Sarvam key for voices, if you want them
+          <input id="sarvam-key" type="password" autocomplete="new-password">
+        </label>
+        <button type="submit">Check and save</button>
+      </div>
+      <p id="keys-note" role="status"></p>
+    </form>
+  </details>
   <section id="saved" aria-labelledby="saved-title" hidden>
     <h2 id="saved-title">Watch an earlier run again</h2>
     <ul></ul>

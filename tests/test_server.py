@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from aiohttp.test_utils import TestClient, TestServer
 
+from agent_office import config
 from agent_office import server as module
 from agent_office.practice import FakeAi
 from agent_office.server import Server
@@ -17,8 +18,8 @@ async def office(monkeypatch, tmp_path, *, practice=True, delay=0):
     monkeypatch.setattr(module, "AUDIO_DIR", tmp_path / "audio")
     monkeypatch.setenv("PRIVATE_HOST", NAME)
     async with FakeAi(delay=delay) as fake:
-        monkeypatch.setenv("MUSE_BASE_URL", fake.url)
-        monkeypatch.setenv("MUSE_API_KEY", "x")
+        monkeypatch.setenv("AI_BASE_URL", fake.url)
+        monkeypatch.setenv("AI_API_KEY", "x")
         server = Server(0, practice=practice)
         site = TestServer(server.app())
         await site.start_server()
@@ -128,3 +129,34 @@ async def test_texts_are_translated_and_bad_requests_are_refused(monkeypatch, tm
                 assert "error" in await response.json()
 
 
+
+
+async def test_people_can_save_their_own_keys_and_the_page_never_gets_them_back(monkeypatch, tmp_path):
+    async with office(monkeypatch, tmp_path, practice=False) as (client, _, fake):
+        for name in ("AI_API_KEY", "AI_BASE_URL", "MUSE_API_KEY", "MUSE_BASE_URL", "SARVAM_API_KEY", "PRICE_IN_USD"):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setattr(config, "ENV_FILE", tmp_path / ".env")
+        good = {"address": fake.url, "model": "m1", "key": "secret-1", "priceIn": 1, "priceOut": 2, "sarvamKey": "secret-2"}
+        for wrong in (
+            {"key": ""}, {"model": ""}, {"priceIn": ""}, {"key": "a b"}, {"key": "a\nAI_BASE_URL=x"},
+            {"address": "http://example.com/v1"}, {"address": "https://x.com@evil.com"},
+        ):
+            await post(client, "/api/keys", good | wrong, 400)
+        assert not fake.requests and not (tmp_path / ".env").exists()
+
+        fake.override = lambda **_: {"status": 401}
+        assert "did not accept" in (await post(client, "/api/keys", good, 400))["error"]
+        assert not (tmp_path / ".env").exists()
+        fake.override = None
+        await post(client, "/api/keys", good)
+        async with client.get("/api/status") as response:
+            text = await response.text()
+        status = json.loads(text)
+        assert (status["ready"], status["voices"], status["model"], status["priceOut"]) == (True, True, "m1", 2)
+        assert "secret" not in text
+
+        # Another price is fine with the saved key, but the key never goes to another address.
+        await post(client, "/api/keys", good | {"key": "", "sarvamKey": "", "priceOut": 3})
+        await post(client, "/api/keys", good | {"key": "", "address": "https://example.com/v1"}, 400)
+        monkeypatch.setenv("AI_API_KEY", "from the server")
+        await post(client, "/api/keys", good, 403)
