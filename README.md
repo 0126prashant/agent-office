@@ -4,6 +4,54 @@ Give a goal to a manager AI. It hires a team of 1 to 10 agents, and you watch th
 
 It is a simulation: the talking and decisions come from a real AI, but vendors, prices and bookings are made up.
 
+![Arjun walks up to the Manager and accuses him, with the chat at the side](docs/images/fight.png)
+
+## The case of the stolen samosa
+
+This is a real run with Blame mode on. It took 17 AI calls and cost ₹0.67. The words below are exactly what the agents said, with some messages left out.
+
+**The goal:** "Someone ate the Boss's last samosa from the office fridge in Pune. Find the samosa thief, then plan a samosa peace party for 25 people with ₹2,500"
+
+![The start page with the samosa goal and Blame mode ticked](docs/images/start.png)
+
+The Manager hired three people: **Arjun**, the Samosa Detective, **Sneha**, the Budget Keeper, and **Priya**, the Party Planner. It went wrong at once.
+
+> **Arjun → Manager:** Manager, you announced this team with no staff list and no fridge log. Give me both now. I will not accept guesswork, only clear proof.
+>
+> **Manager → Arjun:** Staff list is Boss, me, you, Sneha and Priya, and the fridge log page for 3 pm is missing. Where were you then? Explain that yourself before you demand proof from me.
+>
+> **Arjun → Manager:** I was in the store room with Sneha then, and she will confirm it. Manager, you lost the log page, so bring me the clean backup copy now, no blurry photocopy.
+
+Then the samosa shop ran short, and Sneha had to deal with it.
+
+![A surprise: the shop has only 18 samosas ready](docs/images/surprise.png)
+
+> **Sneha → Priya:** Priya, you still haven't sorted a backup food plan, so I'm scrambling now. I'll take what's ready from Sharma and get the rest from Patel Bakery, total 695 rupees will cover us.
+>
+> **Priya → Sneha:** Sneha, you took whatever was ready and left me short for this party. I'll get the rest hot from Patel Bakery, total 695.
+>
+> **Sneha → Priya:** Priya, you forgot the plates last time and made us order twice, and I'm not paying extra for that again. I'm sticking with our set total and that's final.
+
+![Sneha stands at Priya's desk and brings up the forgotten plates](docs/images/plates.png)
+
+Everyone had an alibi, except one person.
+
+> **Priya → Manager:** Patel gave me the oven note. I was there at 3 pm and the trays were hot. Manager, you scheduled that store room check then vanished, not me.
+>
+> **Arjun → Manager:** Manager, you scheduled the 3 pm store room check then vanished. Priya has Patel's oven note, Sneha confirmed me, so you are the only one unaccounted for. Bring the clean backup log copy now.
+>
+> **Manager → Everyone:** Enough blame court, even the samosas are nervous. I just got the clean backup log, that last one was me checking the party batch at 3 pm. Let's enjoy the hot split order together.
+
+![The Manager admits that he took the last samosa](docs/images/thief.png)
+
+The Manager was the thief. He also writes the final plan, so he had to give the verdict on himself: a paper samosa hat, and no samosa until everyone else has taken one.
+
+![The final plan with the costs and the verdict against the Manager](docs/images/plan.png)
+
+It works on a phone too:
+
+<img src="docs/images/phone.png" alt="The office on a phone" width="300">
+
 ## Start it
 
 You need [uv](https://docs.astral.sh/uv/). It gets the right Python and the one package the app uses the first time you start it.
